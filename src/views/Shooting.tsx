@@ -1,0 +1,266 @@
+import { useMemo, useState } from 'react';
+import { DeviceBar } from '../components/devices';
+import { Journal, TakeEditor, TakeLine } from '../components/takes';
+import { Empty, Modal, useKey } from '../components/ui';
+import { valueText } from '../model/exports';
+import { launchTake } from '../model/ops';
+import { PROP_STATUS_LABEL } from '../model/props';
+import { dayTiming, dayTitle, fmtMin, STATUS_LABEL } from '../model/schedule';
+import type { Rating } from '../model/types';
+import { useDerived } from '../store/derived';
+import { useStore } from '../store/store';
+
+const ALL = '__all__';
+
+export function Shooting() {
+  const { p, N, shots, status, takes } = useDerived();
+  const update = useStore((s) => s.update);
+  const notify = useStore((s) => s.notify);
+  const [pane, setPane] = useState<'list' | 'shot' | 'journal'>('shot');
+  const [openTake, setOpenTake] = useState<string | null>(null);
+  const timed = p.settings.planningMode === 'timed';
+
+  // Day followed: the saved one, else the first day that still has shots to do.
+  const dayId = useMemo(() => {
+    const saved = p.settings.currentDayId;
+    if (saved === ALL || p.days.some((d) => d.id === saved)) return saved!;
+    const firstTodo = p.days.find((d) => d.items.some((i) => i.kind === 'shot' && ['todo', 'started'].includes(status.get(i.shotId)!)));
+    return firstTodo?.id ?? (p.days.find((d) => d.items.length)?.id || ALL);
+  }, [p.settings.currentDayId, p.days, status]);
+  const day = p.days.find((d) => d.id === dayId);
+
+  const list = useMemo(() => {
+    if (!day) return p.shots.filter((s) => !s.skipped).map((s) => ({ shot: s, start: null as number | null }));
+    const tm = dayTiming(day, shots, p.settings.defaultShootMin);
+    return tm.items.flatMap((ti) => (ti.item.kind === 'shot' && shots.get(ti.item.shotId) ? [{ shot: shots.get(ti.item.shotId)!, start: ti.start }] : []));
+  }, [day, p.shots, shots, p.settings.defaultShootMin]);
+
+  const currentId =
+    p.settings.currentShotId && shots.has(p.settings.currentShotId)
+      ? p.settings.currentShotId
+      : (list.find((x) => status.get(x.shot.id) !== 'done' && status.get(x.shot.id) !== 'skipped') ?? list[0])?.shot.id;
+  const shot = currentId ? shots.get(currentId) : undefined;
+  const idx = list.findIndex((x) => x.shot.id === currentId);
+  const setCurrent = (id: string) => update((d) => void (d.settings.currentShotId = id), { undo: false });
+  const takeIds = currentId ? N.shotTakes[currentId] ?? [] : [];
+  const last = takeIds[takeIds.length - 1];
+
+  const launch = () => {
+    if (!shot) return notify('Choisis d’abord un plan');
+    if (!p.devices.some((d) => p.settings.rolling[d.id])) return notify('Aucun appareil ne tourne : active-en un');
+    // File names are those announced on the device cards right now.
+    const names = p.devices.filter((d) => p.settings.rolling[d.id]).map((d) => N.next[d.id].name);
+    update((d) => {
+      d.settings.currentShotId = shot.id;
+      launchTake(d, [shot.id]);
+    });
+    notify(`Prise ${takeIds.length + 1} : ${names.join(', ')}`);
+  };
+  const doneNext = () => {
+    if (!shot) return;
+    const after = list.slice(idx + 1).find((x) => !['done', 'skipped'].includes(status.get(x.shot.id)!)) ?? list.find((x, i) => i !== idx && !['done', 'skipped'].includes(status.get(x.shot.id)!));
+    update((d) => {
+      d.shots.find((s) => s.id === shot.id)!.done = true;
+      d.settings.currentShotId = after?.shot.id ?? shot.id;
+    });
+    notify(`Plan ${shot.label} dans la boîte` + (after ? `, suivant : ${after.shot.label}` : ''));
+  };
+
+  useKey((e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault();
+      launch();
+    } else if (['1', '2', '3'].includes(e.key) && last) {
+      const r = (['ng', 'ok', 'tb'] as Rating[])[Number(e.key) - 1];
+      update((d) => {
+        const t = d.events.find((x) => x.id === last);
+        if (t?.k === 'take') t.r = t.r === r ? null : r;
+      });
+    } else if (e.key === 'd' || e.key === 'D') doneNext();
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && list.length) {
+      e.preventDefault();
+      const j = Math.max(0, Math.min(list.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+      setCurrent(list[j].shot.id);
+    }
+  });
+
+  const roleField = (role: string) => p.fields.find((f) => f.role === role);
+  const desc = roleField('description');
+  const dial = roleField('dialogue');
+  const chips = ['shotSize', 'location', 'characters']
+    .map(roleField)
+    .filter((f): f is NonNullable<typeof f> => !!f)
+    .map((f) => (shot ? valueText(shot.values[f.id]) : ''))
+    .filter(Boolean);
+  const others = p.fields.filter((f) => !f.role || f.role === 'notes');
+  const shotProps = shot ? p.props.filter((x) => x.shotIds.includes(shot.id)) : [];
+
+  return (
+    <div className="shooting" data-pane={pane}>
+      <DeviceBar />
+      <div className="seg only-narrow sub-tabs" role="tablist" aria-label="Panneau">
+        <button role="tab" aria-selected={pane === 'list'} className={pane === 'list' ? 'on' : ''} onClick={() => setPane('list')}>
+          Plans
+        </button>
+        <button role="tab" aria-selected={pane === 'shot'} className={pane === 'shot' ? 'on' : ''} onClick={() => setPane('shot')}>
+          Plan
+        </button>
+        <button role="tab" aria-selected={pane === 'journal'} className={pane === 'journal' ? 'on' : ''} onClick={() => setPane('journal')}>
+          Journal
+        </button>
+      </div>
+      <div className="shoot-body">
+        <section className="pane shoot-list" aria-label="Plans à tourner">
+          <div className="pane-head">
+            <select aria-label="Journée suivie" value={dayId} onChange={(e) => update((d) => void ((d.settings.currentDayId = e.target.value), (d.settings.currentShotId = null)), { undo: false })}>
+              {p.days.map((d, i) => (
+                <option key={d.id} value={d.id}>
+                  {dayTitle(d, i)}
+                </option>
+              ))}
+              <option value={ALL}>Tous les plans, ordre du film</option>
+            </select>
+          </div>
+          <ol className="slist">
+            {!list.length && <li className="muted pad">{day ? 'Aucun plan dans cette journée : place-les dans Planning.' : 'Aucun plan.'}</li>}
+            {list.map(({ shot: s, start }) => {
+              const st = status.get(s.id)!;
+              const n = N.shotTakes[s.id]?.length ?? 0;
+              return (
+                <li key={s.id}>
+                  <button
+                    className={`srow st-${st} ${s.id === currentId ? 'cur' : ''}`}
+                    aria-current={s.id === currentId ? 'true' : undefined}
+                    onClick={() => {
+                      setCurrent(s.id);
+                      setPane('shot');
+                    }}
+                  >
+                    <span className="pl-n">{s.label}</span>
+                    <span className="pl-m">
+                      <span className="pl-t">
+                        {timed && start !== null ? fmtMin(start) + ' · ' : ''}
+                        {STATUS_LABEL[st]}
+                        {n ? ` · ${n} prise${n > 1 ? 's' : ''}` : ''}
+                      </span>
+                      {desc && <span className="pl-x">{valueText(s.values[desc.id])}</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+
+        <section className="pane shoot-main" aria-label="Plan en cours">
+          {!shot ? (
+            <Empty>
+              <p>{p.shots.length ? 'Choisis un plan dans la liste.' : 'Importe ta shotlist depuis Découpage pour commencer.'}</p>
+            </Empty>
+          ) : (
+            <div className="shot-view">
+              <div className="sh-head">
+                <div className="sh-n">{shot.label}</div>
+                <div className="sh-m">
+                  <span className={`status ${status.get(shot.id)}`}>{STATUS_LABEL[status.get(shot.id)!]}</span>
+                  <div className="muted">{chips.join(' · ')}</div>
+                </div>
+                <div className="row tight">
+                  <button onClick={() => idx > 0 && setCurrent(list[idx - 1].shot.id)} disabled={idx <= 0} aria-label="Plan précédent">
+                    Préc.
+                  </button>
+                  <button onClick={() => idx < list.length - 1 && setCurrent(list[idx + 1].shot.id)} disabled={idx < 0 || idx >= list.length - 1} aria-label="Plan suivant">
+                    Suiv.
+                  </button>
+                </div>
+              </div>
+              {desc && valueText(shot.values[desc.id]) && (
+                <div className="txt">
+                  <h3>{desc.name}</h3>
+                  {valueText(shot.values[desc.id])}
+                </div>
+              )}
+              {dial && valueText(shot.values[dial.id]) && (
+                <div className="txt">
+                  <h3>{dial.name}</h3>
+                  {valueText(shot.values[dial.id])}
+                </div>
+              )}
+              {others
+                .filter((f) => valueText(shot.values[f.id]))
+                .map((f) => (
+                  <div className="kv" key={f.id}>
+                    <span className="muted">{f.name}</span> {valueText(shot.values[f.id])}
+                  </div>
+                ))}
+              {shotProps.length > 0 && (
+                <div className="kv">
+                  <span className="muted">Accessoires</span>{' '}
+                  {shotProps.map((x) => (
+                    <span key={x.id} className={`pchip ${x.status}`} title={PROP_STATUS_LABEL[x.status] + (x.storage ? `, rangé : ${x.storage}` : '')}>
+                      {x.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="launch">
+                <button className="go" onClick={launch}>
+                  Lancer une prise <kbd>N</kbd>
+                </button>
+                <button className="done-btn" onClick={doneNext} disabled={shot.done && idx >= list.length - 1}>
+                  Dans la boîte, plan suivant <kbd>D</kbd>
+                </button>
+              </div>
+              <div className="rolls">
+                <span className="muted small-txt">Tournent :</span>
+                {p.devices.map((d) => {
+                  const on = !!p.settings.rolling[d.id];
+                  return (
+                    <button key={d.id} className={`chip ${on ? 'on' : 'off'}`} aria-pressed={on} onClick={() => update((x) => void (x.settings.rolling[d.id] = !on), { undo: false })}>
+                      {d.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {last && (
+                <div className="sect">
+                  <h3>Dernière prise</h3>
+                  <TakeEditor takeId={last} shotId={shot.id} current />
+                </div>
+              )}
+              {takeIds.length > 1 && (
+                <div className="sect">
+                  <h3>Prises précédentes</h3>
+                  <div className="take-lines">
+                    {takeIds
+                      .slice(0, -1)
+                      .reverse()
+                      .map((id) => (
+                        <TakeLine key={id} take={takes.get(id)!} shotId={shot.id} onOpen={() => setOpenTake(id)} />
+                      ))}
+                  </div>
+                </div>
+              )}
+              <p className="kbdhint">Raccourcis : N lance une prise, 1 2 3 notent la dernière en NG, OK, TB, D passe au plan suivant, flèches haut et bas pour changer de plan, Ctrl+Z pour annuler.</p>
+            </div>
+          )}
+        </section>
+
+        <section className="pane shoot-journal" aria-label="Journal des prises">
+          <div className="pane-head">
+            <h2>Journal</h2>
+          </div>
+          <Journal />
+        </section>
+      </div>
+      {openTake && shot && (
+        <Modal title="Prise" wide onClose={() => setOpenTake(null)} actions={<button className="primary" onClick={() => setOpenTake(null)}>Fermer</button>}>
+          <TakeEditor takeId={openTake} shotId={shot.id} />
+        </Modal>
+      )}
+    </div>
+  );
+}

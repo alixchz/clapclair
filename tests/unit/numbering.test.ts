@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { makeDevice, makeProject, makeShot } from '../../src/model/factory';
+import { computeNumbering, fileName } from '../../src/model/numbering';
+import { addDeviceEvent, insertBefore, launchTake, removeEvent } from '../../src/model/ops';
+
+function setup() {
+  const p = makeProject('Test');
+  p.shots = [makeShot('1'), makeShot('2')];
+  return p;
+}
+
+describe('file numbering', () => {
+  it('formats file names', () => {
+    expect(fileName({ prefix: 'C', digits: 4, ext: '.MP4' }, 12)).toBe('C0012.MP4');
+    expect(fileName({ prefix: 'DSC_', digits: 0, ext: '.MOV' }, 7)).toBe('DSC_7.MOV');
+  });
+
+  it('numbers takes per device and counts takes per shot', () => {
+    const p = setup();
+    launchTake(p, [p.shots[0].id]);
+    launchTake(p, [p.shots[0].id, p.shots[1].id]);
+    const N = computeNumbering(p);
+    const [a, b] = p.events;
+    const cam = p.devices[0].id;
+    expect(N.files[a.id][cam].name).toBe('C0001.MP4');
+    expect(N.files[b.id][cam].name).toBe('C0002.MP4');
+    expect(N.next[cam].num).toBe(3);
+    expect(N.takeIndex[b.id][p.shots[0].id]).toBe(2);
+    expect(N.takeIndex[b.id][p.shots[1].id]).toBe(1);
+  });
+
+  it('only advances the devices that roll', () => {
+    const p = setup();
+    const b = makeDevice('Son', { prefix: 'ZOOM', digits: 4, ext: '.WAV', start: 40 });
+    p.devices.push(b);
+    p.settings.rolling[b.id] = true;
+    launchTake(p, [p.shots[0].id]);
+    p.settings.rolling[b.id] = false;
+    launchTake(p, [p.shots[0].id]);
+    const N = computeNumbering(p);
+    expect(N.next[b.id].name).toBe('ZOOM0041.WAV');
+    expect(N.next[p.devices[0].id].num).toBe(3);
+  });
+
+  it('resets on format according to the device setting', () => {
+    const p = setup();
+    const cam = p.devices[0];
+    launchTake(p, [p.shots[0].id]);
+    addDeviceEvent(p, 'format', cam.id);
+    let N = computeNumbering(p);
+    expect(N.next[cam.id]).toMatchObject({ num: 1, card: 2 });
+    cam.fmt = 'continue';
+    N = computeNumbering(p);
+    expect(N.next[cam.id]).toMatchObject({ num: 2, card: 2 });
+  });
+
+  it('verifies takes with checks and renumbers after an insertion', () => {
+    const p = setup();
+    const cam = p.devices[0].id;
+    const t1 = launchTake(p, [p.shots[0].id])!;
+    launchTake(p, [p.shots[0].id]);
+    const chk = addDeviceEvent(p, 'check', cam, 3);
+    let N = computeNumbering(p);
+    expect(N.checks[chk.id]).toMatchObject({ ok: false, expected: 2 });
+    expect(N.status[t1.id][cam]).toBe('bad');
+    // A false start happened before the first take.
+    const extra = insertBefore(p, t1.id, 'extra', { device: cam })!;
+    N = computeNumbering(p);
+    expect(N.checks[chk.id].ok).toBe(true);
+    expect(N.files[t1.id][cam].num).toBe(2);
+    expect(N.status[t1.id][cam]).toBe('ok');
+    expect(N.sinceCheck[cam]).toBe(0);
+    removeEvent(p, extra.id);
+    expect(computeNumbering(p).checks[chk.id].ok).toBe(false);
+  });
+
+  it('a set event restarts numbering', () => {
+    const p = setup();
+    const cam = p.devices[0].id;
+    launchTake(p, [p.shots[0].id]);
+    addDeviceEvent(p, 'set', cam, 1777);
+    const t = launchTake(p, [p.shots[1].id])!;
+    expect(computeNumbering(p).files[t.id][cam].name).toBe('C1777.MP4');
+  });
+});

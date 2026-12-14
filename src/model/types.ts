@@ -1,0 +1,167 @@
+/**
+ * ClapClair data model.
+ *
+ * A project is a single JSON document. Everything the app shows is either
+ * stored here or derived from it by pure functions (see numbering.ts,
+ * schedule.ts, status.ts), so that a project can be exported, restored or
+ * synced as one file.
+ */
+
+export const SCHEMA_VERSION = 1;
+
+/** Value stored in a custom property of a shot. */
+export type FieldValue = string | number | boolean | string[] | null;
+
+export type FieldType =
+  | 'text' // one line
+  | 'longtext' // several lines (action, dialogue)
+  | 'number'
+  | 'select' // one value among options
+  | 'multiselect' // several values among options
+  | 'list' // free list of items, one per line (props, characters)
+  | 'checkbox';
+
+/**
+ * A role tells the app what a property means, so that views can use it:
+ * the shooting view shows `description` and `dialogue`, the props view reads
+ * `props`, the planning view uses `location` as default grouping, etc.
+ */
+export type FieldRole =
+  | 'description'
+  | 'dialogue'
+  | 'characters'
+  | 'props'
+  | 'location'
+  | 'shotSize'
+  | 'screenSeconds'
+  | 'notes';
+
+export interface FieldDef {
+  id: string;
+  name: string;
+  type: FieldType;
+  role?: FieldRole;
+  options?: string[];
+  /** Hidden from the breakdown table (still editable in the shot panel). */
+  hidden?: boolean;
+}
+
+export interface Shot {
+  id: string;
+  /** Shot number as written in the shot list ("12", "5.a"). */
+  label: string;
+  values: Record<string, FieldValue>;
+  /** Estimated time to shoot, in minutes. null = use project default. */
+  shootMin: number | null;
+  /** Marked "in the can" by the script supervisor. */
+  done: boolean;
+  /** Dropped from the shoot (optional shot, cut in rewrite...). */
+  skipped: boolean;
+}
+
+export type PropKind = 'accessoire' | 'costume' | 'décor' | 'maquillage' | 'matériel' | 'autre';
+export type PropSource = '' | 'achat' | 'prêt' | 'location' | 'fabrication' | 'déjà là';
+export type PropStatus = 'todo' | 'searching' | 'found' | 'onset' | 'returned';
+
+export interface Prop {
+  id: string;
+  name: string;
+  kind: PropKind;
+  shotIds: string[];
+  /** Who takes care of finding it. */
+  owner: string;
+  source: PropSource;
+  /** Who lends or rents it, when borrowed. */
+  lender: string;
+  status: PropStatus;
+  /** Where it is stored on set. */
+  storage: string;
+  notes: string;
+  /** Raw spellings found in the shot list, used to re-extract without duplicates. */
+  aliases: string[];
+}
+
+export type DayItem =
+  | { id: string; kind: 'shot'; shotId: string }
+  | { id: string; kind: 'block'; label: string; minutes: number };
+
+export interface ShootDay {
+  id: string;
+  /** ISO date (YYYY-MM-DD), may be empty while planning. */
+  date: string;
+  label: string;
+  /** HH:MM */
+  start: string;
+  /** HH:MM, used to warn when the day overflows. */
+  end: string;
+  items: DayItem[];
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  prefix: string;
+  digits: number;
+  ext: string;
+  /** First file number of the session. */
+  start: number;
+  /** What happens to numbering when the card is formatted. */
+  fmt: 'reset' | 'continue';
+  reset: number;
+}
+
+export type Rating = 'ng' | 'ok' | 'tb';
+
+export interface TakeEvent {
+  id: string;
+  k: 'take';
+  t: number;
+  shots: string[];
+  devices: string[];
+  r: Rating | null;
+  passes: (Rating | null)[];
+  tags: string[];
+  c: string;
+}
+export interface ExtraEvent { id: string; k: 'extra'; t: number; device: string }
+export interface FormatEvent { id: string; k: 'format'; t: number; device: string }
+export interface SetEvent { id: string; k: 'set'; t: number; device: string; value: number }
+export interface CheckEvent { id: string; k: 'check'; t: number; device: string; value: number }
+export type LogEvent = TakeEvent | ExtraEvent | FormatEvent | SetEvent | CheckEvent;
+
+export interface ProjectSettings {
+  defaultShootMin: number;
+  planningMode: 'order' | 'timed';
+  /** Devices currently rolling, used when launching a take. */
+  rolling: Record<string, boolean>;
+  /** Day followed by the shooting view. */
+  currentDayId: string | null;
+  /** Shot selected in the shooting view. */
+  currentShotId: string | null;
+}
+
+export interface Project {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  fields: FieldDef[];
+  /** In fiction order. */
+  shots: Shot[];
+  props: Prop[];
+  crew: string[];
+  days: ShootDay[];
+  devices: Device[];
+  events: LogEvent[];
+  tags: string[];
+  settings: ProjectSettings;
+}
+
+export interface ProjectMeta {
+  id: string;
+  name: string;
+  updatedAt: number;
+  shots: number;
+  takes: number;
+}

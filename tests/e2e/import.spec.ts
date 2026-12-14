@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test';
+import { createProject, goTo, importSample, sampleXlsx } from './helpers';
+
+test('imports a shot list with a custom column mapping', async ({ page }, info) => {
+  await createProject(page, 'Import');
+  const file = await sampleXlsx(info.outputDir);
+  await page.getByRole('button', { name: 'Importer une shotlist' }).first().click();
+  await page.getByLabel('Fichier de shotlist').setInputFiles(file);
+
+  const map = page.getByRole('table', { name: 'Correspondance des colonnes' });
+  await expect(map.getByLabel('Destination de la colonne Numéro du plan')).toHaveValue('label');
+  await expect(map.getByLabel('Destination de la colonne Durée de tournage (min)')).toHaveValue('shootMin');
+  // Empty take columns are hidden; ignore the screen duration and rename "Valeur".
+  await expect(map.getByText('Prise 1')).toHaveCount(0);
+  await map.getByLabel('Destination de la colonne Durée à l’écran (s)').selectOption('ignore');
+  const valeur = map.getByRole('row').filter({ hasText: 'B : Valeur' });
+  await valeur.getByLabel('Nom de la propriété').fill('Valeur de plan');
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+
+  await expect(page.getByRole('status')).toContainText('6 plans importés, 4 accessoires détectés');
+  const grid = page.locator('table.grid');
+  await expect(grid.locator('tbody tr')).toHaveCount(6);
+  await expect(grid.getByRole('columnheader', { name: 'Valeur de plan' })).toBeVisible();
+  await expect(grid.getByRole('columnheader', { name: 'Durée à l’écran (s)' })).toHaveCount(0);
+  await expect(grid.locator('tbody tr').first()).toContainText('Léa entre et pose les clés');
+});
+
+test('re-importing keeps takes and done status', async ({ page }, info) => {
+  await createProject(page, 'Réimport');
+  await importSample(page, info.outputDir);
+  await goTo(page, 'Tournage');
+  await page.getByRole('button', { name: /Lancer une prise/ }).click();
+  await goTo(page, 'Découpage');
+  await importSample(page, info.outputDir);
+  await expect(page.getByRole('status')).toContainText('6 mis à jour');
+  await expect(page.locator('table.grid tbody tr').first()).toContainText('Commencé');
+});
+
+test('shot panel edits a typed property and filters by status', async ({ page }, info) => {
+  await createProject(page, 'Fiche');
+  await importSample(page, info.outputDir);
+  await page.getByRole('button', { name: 'Ouvrir le plan 3' }).click();
+  const panel = page.getByRole('complementary', { name: 'Plan 3' });
+  await panel.getByRole('checkbox', { name: 'Dans la boîte' }).check();
+  await panel.getByLabel('Action').fill('Tom sert trois verres.');
+  await panel.getByLabel('Action').blur();
+  await expect(page.locator('table.grid tbody tr').nth(2)).toContainText('Tom sert trois verres.');
+  await page.getByRole('button', { name: /^Dans la boîte/ }).click();
+  await expect(page.locator('table.grid tbody tr')).toHaveCount(1);
+});
