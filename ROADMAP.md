@@ -10,7 +10,7 @@ Aujourd’hui chaque appareil a ses propres données ; on passe de l’un à l�
 
 ## Pré-production
 
-- **Dépouillement par personnage** : jours de présence de chaque comédien, feuille de service générée à partir du planning (heure d’arrivée, lieu, plans, accessoires, contacts).
+- **Feuille de service** générée à partir du planning et du planning des comédiens (heure d’arrivée, lieu, plans, accessoires, costumes, contacts), imprimable.
 - **Lieux** : adresse, contact, contraintes (horaires, bruit, électricité), photos de repérage.
 - **Équipe et contacts**, avec rôle et disponibilités.
 - **Storyboard** : une image par plan (photo ou croquis), affichée au tournage.

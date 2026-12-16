@@ -7,7 +7,7 @@
  * synced as one file.
  */
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Value stored in a custom property of a shot. */
 export type FieldValue = string | number | boolean | string[] | null;
@@ -33,7 +33,6 @@ export type FieldRole =
   | 'props'
   | 'location'
   | 'shotSize'
-  | 'screenSeconds'
   | 'notes';
 
 export interface FieldDef {
@@ -57,6 +56,52 @@ export interface Shot {
   done: boolean;
   /** Dropped from the shoot (optional shot, cut in rewrite...). */
   skipped: boolean;
+  /** Scene the shot belongs to (narrative unit), if any. */
+  sceneId: string | null;
+  /** Estimated duration on screen, in seconds. */
+  screenSec: number | null;
+  /** A shot can step out of its scene's time: flash-back or flash-forward. */
+  timeShift: TimeShift;
+}
+
+export type TimeShift = '' | 'flashback' | 'flashforward';
+
+/**
+ * A scene groups consecutive shots that share a place, a time and people.
+ * Shots keep their own properties: a flash-back inside a scene may happen
+ * elsewhere, with other characters.
+ */
+export interface Scene {
+  id: string;
+  /** Scene number ("1", "12B"). */
+  label: string;
+  title: string;
+  intExt: '' | 'INT' | 'EXT' | 'INT/EXT';
+  /** Day, night, dawn... */
+  time: string;
+  location: string;
+  summary: string;
+}
+
+export interface Costume {
+  id: string;
+  name: string;
+  status: PropStatus;
+  /** Scenes where the character wears it. */
+  sceneIds: string[];
+  notes: string;
+}
+
+export interface Character {
+  id: string;
+  name: string;
+  /** Who plays the part. */
+  actor: string;
+  contact: string;
+  notes: string;
+  /** Spellings found in the characters property of shots ("P1", "Léa"). */
+  aliases: string[];
+  costumes: Costume[];
 }
 
 export type PropKind = 'accessoire' | 'costume' | 'décor' | 'maquillage' | 'matériel' | 'autre';
@@ -149,6 +194,8 @@ export interface Project {
   fields: FieldDef[];
   /** In fiction order. */
   shots: Shot[];
+  scenes: Scene[];
+  characters: Character[];
   props: Prop[];
   crew: string[];
   days: ShootDay[];

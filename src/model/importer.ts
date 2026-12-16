@@ -1,6 +1,6 @@
-import { makeField, makeShot } from './factory';
+import { makeField, makeScene, makeShot } from './factory';
 import { propKey } from './props';
-import type { FieldDef, FieldRole, FieldType, FieldValue, Project, Shot } from './types';
+import type { FieldDef, FieldRole, FieldType, FieldValue, Project, Scene, Shot } from './types';
 
 /**
  * Shot-list import. Works on a plain grid of cells so that xlsx and csv
@@ -18,6 +18,8 @@ export type ColumnTarget =
   | { kind: 'ignore' }
   | { kind: 'label' }
   | { kind: 'shootMin' }
+  | { kind: 'screenSec' }
+  | { kind: 'scene' }
   | { kind: 'done' }
   | { kind: 'field'; fieldId: string }
   | { kind: 'new'; name: string; type: FieldType; role?: FieldRole };
@@ -48,7 +50,6 @@ export const FIELD_ROLES: { id: FieldRole; label: string; hint: string }[] = [
   { id: 'props', label: 'Accessoires', hint: 'alimente la vue Accessoires' },
   { id: 'location', label: 'Lieu / décor', hint: 'pour regrouper les plans au planning' },
   { id: 'shotSize', label: 'Valeur de plan', hint: 'large, serré…' },
-  { id: 'screenSeconds', label: 'Durée à l’écran', hint: 'en secondes' },
   { id: 'notes', label: 'Commentaire', hint: '' },
 ];
 
@@ -80,13 +81,14 @@ const RE = {
   label: /^(n°|no\.?|#|num(é|e)ro|num)?\s*(du\s+|de\s+)?plan\s*(n°|#)?$/i,
   shootMin: /(dur[ée]e|temps).*(tournage|tourner|mise en place)|tournage.*(min)/i,
   screen: /dur[ée]e/i,
+  scene: /^(n°\s*|num(é|e)ro\s*(de\s+)?(la\s+)?)?(sc[eè]ne|s[ée]q(uence)?\.?)(\s*n°)?$/i,
   done: /^(fait|tourn[ée]|ok|dans la bo[iî]te|done|✓|x)$/i,
   takes: /^prise|^take|note du monteur|^rush/i,
   description: /action|ce qu.il se passe|description|descriptif|situation/i,
   dialogue: /r[ée]plique|dialogue|texte|r[ée]plique/i,
   characters: /personnage|sur qui|perso|acteur|com[ée]dien|casting|r[ôo]le/i,
   props: /accessoire|props|objet|costume/i,
-  location: /lieu|d[ée]cor|location|pi[eè]ce|endroit|s[ée]quence/i,
+  location: /lieu|d[ée]cor|location|pi[eè]ce|endroit/i,
   shotSize: /valeur|type de plan|cadr|taille|^plan$/i,
   notes: /comment|remarque|^notes?$/i,
 };
@@ -98,7 +100,6 @@ export function guessRole(header: string): FieldRole | undefined {
   if (RE.dialogue.test(h)) return 'dialogue';
   if (RE.description.test(h)) return 'description';
   if (RE.location.test(h)) return 'location';
-  if (RE.screen.test(h)) return 'screenSeconds';
   if (RE.shotSize.test(h)) return 'shotSize';
   if (RE.notes.test(h)) return 'notes';
   return undefined;
@@ -109,7 +110,7 @@ export function guessType(values: Cell[], role?: FieldRole): FieldType {
   if (role === 'props' || role === 'characters') return 'list';
   if (role === 'description' || role === 'dialogue' || role === 'notes') return 'longtext';
   if (!v.length) return 'text';
-  if (role === 'screenSeconds' || v.filter((c) => typeof c === 'number' || /^-?\d+([.,]\d+)?$/.test(cellText(c))).length >= 0.8 * v.length)
+  if (v.filter((c) => typeof c === 'number' || /^-?\d+([.,]\d+)?$/.test(cellText(c))).length >= 0.8 * v.length)
     return 'number';
   if (v.every((c) => typeof c === 'boolean' || /^(true|false|vrai|faux)$/i.test(cellText(c)))) return 'checkbox';
   const texts = v.map(cellText);
@@ -144,6 +145,8 @@ export function guessMapping(sheet: SheetData, headerRow: number, fields: FieldD
       target = { kind: 'label' };
       labelTaken = true;
     } else if (RE.shootMin.test(header)) target = { kind: 'shootMin' };
+    else if (RE.scene.test(header) && !out.some((m) => m.target.kind === 'scene')) target = { kind: 'scene' };
+    else if (RE.screen.test(header) && !out.some((m) => m.target.kind === 'screenSec')) target = { kind: 'screenSec' };
     else if (RE.done.test(header) || (!header && boolish)) target = { kind: 'done' };
     else if (RE.takes.test(header)) target = { kind: 'ignore' };
     else if (existing) target = { kind: 'field', fieldId: existing.id };
@@ -195,6 +198,7 @@ export interface ImportStats {
   kept: number;
   removed: number;
   newFields: number;
+  newScenes: number;
 }
 
 /**
@@ -216,10 +220,14 @@ export function applyImport(
   let labelCol = -1;
   let minCol = -1;
   let doneCol = -1;
+  let secCol = -1;
+  let sceneCol = -1;
   for (const m of mapping) {
     const t = m.target;
     if (t.kind === 'label') labelCol = m.col;
     else if (t.kind === 'shootMin') minCol = m.col;
+    else if (t.kind === 'screenSec') secCol = m.col;
+    else if (t.kind === 'scene') sceneCol = m.col;
     else if (t.kind === 'done') doneCol = m.col;
     else if (t.kind === 'field') {
       const f = fields.find((x) => x.id === t.fieldId);
@@ -233,6 +241,20 @@ export function applyImport(
       newFields++;
     }
   }
+
+  const scenes: Scene[] = project.scenes.map((x) => ({ ...x }));
+  let newScenes = 0;
+  // A blank scene cell means "same scene as above" (merged cells, sparse sheets).
+  let lastScene: string | null = null;
+  const sceneFor = (label: string): string => {
+    let sc = scenes.find((x) => x.label === label);
+    if (!sc) {
+      sc = makeScene(label);
+      scenes.push(sc);
+      newScenes++;
+    }
+    return sc.id;
+  };
 
   const pool = [...project.shots];
   const used = new Set<string>();
@@ -254,6 +276,13 @@ export function applyImport(
     }
     const shootMin = minCol >= 0 ? (convertValue(r[minCol], 'number') as number | null) : null;
     const done = doneCol >= 0 ? (convertValue(r[doneCol], 'checkbox') as boolean) : false;
+    const screenSec = secCol >= 0 ? (convertValue(r[secCol], 'number') as number | null) : null;
+    let sceneId: string | null = null;
+    if (sceneCol >= 0) {
+      const sl = cellText(r[sceneCol]);
+      sceneId = sl ? sceneFor(sl) : lastScene;
+      lastScene = sceneId;
+    }
     const ex = pool.find((s) => s.label === label && !used.has(s.id));
     if (ex) {
       used.add(ex.id);
@@ -262,11 +291,13 @@ export function applyImport(
         ...ex,
         values: { ...ex.values, ...values },
         shootMin: shootMin ?? ex.shootMin,
+        screenSec: screenSec ?? ex.screenSec,
+        sceneId: sceneCol >= 0 ? sceneId ?? ex.sceneId : ex.sceneId,
         done: ex.done || done,
       });
     } else {
       added++;
-      next.push(makeShot(label, { values, shootMin, done }));
+      next.push(makeShot(label, { values, shootMin, done, screenSec, sceneId }));
     }
   });
 
@@ -286,9 +317,10 @@ export function applyImport(
     project: {
       ...project,
       fields,
+      scenes,
       shots: next,
       props: project.props.map((p) => ({ ...p, shotIds: p.shotIds.filter((id) => ids.has(id)) })),
     },
-    stats: { added, updated, kept, removed, newFields },
+    stats: { added, updated, kept, removed, newFields, newScenes },
   };
 }

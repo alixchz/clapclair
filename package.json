@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "fixtures": "UPDATE_FIXTURES=1 vitest run tests/unit/fixtures.test.ts",
     "check": "npm run typecheck && npm test && npm run test:e2e"
   },
   "dependencies": {

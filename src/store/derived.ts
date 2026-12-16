@@ -1,22 +1,33 @@
 import { useMemo } from 'react';
+import { castLinks, type CastLinks } from '../model/cast';
 import { computeNumbering, type Numbering } from '../model/numbering';
 import { scheduledDay, shotStatus, takeMap, type ShotStatus } from '../model/schedule';
-import type { Project, Shot, TakeEvent } from '../model/types';
+import type { Project, Scene, Shot, TakeEvent } from '../model/types';
 import { useProject } from './store';
 
 export interface Derived {
   N: Numbering;
   takes: Map<string, TakeEvent>;
   shots: Map<string, Shot>;
+  scenes: Map<string, Scene>;
   status: Map<string, ShotStatus>;
   dayOf: Map<string, string>;
+  cast: CastLinks;
 }
 
 export function derive(p: Project): Derived {
   const N = computeNumbering(p);
   const shots = new Map(p.shots.map((s) => [s.id, s]));
   const status = new Map(p.shots.map((s) => [s.id, shotStatus(s, N)]));
-  return { N, takes: takeMap(p), shots, status, dayOf: scheduledDay(p.days) };
+  return {
+    N,
+    takes: takeMap(p),
+    shots,
+    scenes: new Map(p.scenes.map((s) => [s.id, s])),
+    status,
+    dayOf: scheduledDay(p.days),
+    cast: castLinks(p),
+  };
 }
 
 export function useDerived(): Derived & { p: Project } {

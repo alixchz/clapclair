@@ -49,9 +49,9 @@ test('follows the day plan, numbers files and fixes a gap', async ({ page }) => 
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: /Exporter pour DaVinci Resolve/ }).click();
   const csv = readFileSync(await (await dl).path(), 'utf8');
-  expect(csv.split('\r\n')[0]).toBe('File Name,Camera #,Shot,Take,Good Take,Keywords,Comments,Description');
-  expect(csv).toContain('C0002.MP4,Cam A,P1,2,1,P1,TB ; doublée');
-  expect(csv).toContain('C0003.MP4,Cam A,,,,hors app');
+  expect(csv.split('\r\n')[0]).toBe('File Name,Camera #,Scene,Shot,Take,Good Take,Keywords,Comments,Description');
+  expect(csv).toContain('C0002.MP4,Cam A,1,P1,2,1,P1,TB ; doublée');
+  expect(csv).toContain('C0003.MP4,Cam A,,,,,hors app');
 });
 
 test('format resets numbering per device setting', async ({ page }) => {

@@ -23,7 +23,7 @@ describe('props', () => {
     expect(props.map((x) => x.name).sort((a, b) => a.localeCompare(b, 'fr'))).toEqual(['Gants blancs', 'Téléphone', 'Trousseau de clés', 'Verre de champagne']);
     expect(added).toBe(4);
     const keys = props.find((x) => x.name === 'Trousseau de clés')!;
-    expect(keys.shotIds.length).toBe(3);
+    expect(keys.shotIds.length).toBe(4);
     // Running it again changes nothing.
     p.props = props;
     expect(extractProps(p).added).toBe(0);

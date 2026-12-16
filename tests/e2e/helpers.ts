@@ -1,19 +1,16 @@
 import { expect, type Page } from '@playwright/test';
-import ExcelJS from 'exceljs';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { SAMPLE_HEADER, SAMPLE_ROWS } from '../../src/lib/demo-data';
+import { fileURLToPath } from 'node:url';
 
-/** Write the made-up sample shot list as a real .xlsx file. */
-export async function sampleXlsx(dir: string): Promise<string> {
-  mkdirSync(dir, { recursive: true });
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Découpage');
-  ws.addRow(SAMPLE_HEADER);
-  for (const r of SAMPLE_ROWS) ws.addRow(r);
-  const file = join(dir, 'shotlist.xlsx');
-  await wb.xlsx.writeFile(file);
-  return file;
+/**
+ * The made-up sample shot list as a real .xlsx file. It is committed rather
+ * than generated here: the e2e process must not load exceljs, whose CommonJS
+ * dependencies crash some Node versions under Playwright's loader.
+ * Regenerate with `npm run fixtures` (checked by tests/unit/fixtures.test.ts).
+ */
+export const SAMPLE_XLSX = fileURLToPath(new URL('../fixtures/shotlist.xlsx', import.meta.url));
+
+export async function sampleXlsx(_dir?: string): Promise<string> {
+  return SAMPLE_XLSX;
 }
 
 export async function createProject(page: Page, name = 'Test') {
@@ -39,3 +36,6 @@ export async function openDemo(page: Page) {
   await page.getByRole('button', { name: 'Essayer avec un exemple' }).click();
   await expect(page.getByRole('link', { name: 'Planning', exact: true })).toHaveAttribute('aria-current', 'page');
 }
+
+/** Shot rows of the breakdown table (scene headings excluded). */
+export const shotRows = (page: Page) => page.locator('table.grid tbody tr:not(.scene-head)');

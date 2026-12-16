@@ -5,6 +5,8 @@ import { addBlock, addDay, moveItem, removeItem, scheduleShots, unschedule } fro
 import { compareLabels, dayTiming, dayTitle, fmtDuration, fmtMin, shotMinutes, STATUS_LABEL, unscheduledShots } from '../model/schedule';
 import type { Project, ShootDay, Shot } from '../model/types';
 import { useDerived } from '../store/derived';
+import { ShiftBadge } from '../components/scenes';
+import { orderedScenes, sceneTitle, shotLocation } from '../model/cast';
 import { useStore } from '../store/store';
 import { BulkMinutes } from './Breakdown';
 
@@ -81,7 +83,9 @@ function Pool() {
   const { desc, loc } = useFieldHelpers(p);
   const [q, setQ] = useState('');
   const [sortBy, setSortBy] = useState<string>('fiction');
-  const [groupBy, setGroupBy] = useState<string>(loc?.id ?? '');
+  const [groupBy, setGroupBy] = useState<string>(loc?.id ?? (p.scenes.length ? '__scene' : ''));
+  const { scenes } = useDerived();
+  const sceneOrder = useMemo(() => new Map(orderedScenes(p).map((s, i) => [s.id, i])), [p]);
   const [target, setTarget] = useState<string>('');
   const [bulkMin, setBulkMin] = useState(false);
   const [over, setOver] = useState(false);
@@ -92,7 +96,17 @@ function Pool() {
     let list = unscheduledShots(p).filter((s) => !needle || (s.label + ' ' + Object.values(s.values).map(valueText).join(' ')).toLowerCase().includes(needle));
     const order = new Map(p.shots.map((s, i) => [s.id, i]));
     const key = (s: Shot): string | number =>
-      sortBy === 'fiction' ? order.get(s.id)! : sortBy === 'min' ? shotMinutes(s, p.settings.defaultShootMin) : sortBy === 'label' ? s.label : valueText(s.values[sortBy]);
+      sortBy === 'fiction'
+        ? order.get(s.id)!
+        : sortBy === 'min'
+          ? shotMinutes(s, p.settings.defaultShootMin)
+          : sortBy === 'label'
+            ? s.label
+            : sortBy === '__scene'
+              ? (s.sceneId ? sceneOrder.get(s.sceneId) ?? 1e6 : 1e6)
+              : sortBy === '__loc'
+                ? shotLocation(s, p)
+                : valueText(s.values[sortBy]);
     list = [...list].sort((a, b) => {
       const ka = key(a);
       const kb = key(b);
@@ -100,22 +114,29 @@ function Pool() {
       return compareLabels(String(ka), String(kb)) || order.get(a.id)! - order.get(b.id)!;
     });
     return list;
-  }, [p, q, sortBy]);
+  }, [p, q, sortBy, sceneOrder]);
 
   const groups = useMemo(() => {
-    if (!groupBy) return [{ key: '', shots: pool }];
+    if (!groupBy) return [{ key: '', label: '', shots: pool }];
     const m = new Map<string, Shot[]>();
+    const keyOf = (s: Shot) => (groupBy === '__scene' ? s.sceneId ?? '' : groupBy === '__loc' ? shotLocation(s, p) : valueText(s.values[groupBy]) || '');
     for (const s of pool) {
-      const k = valueText(s.values[groupBy]) || '';
+      const k = keyOf(s);
       (m.get(k) ?? m.set(k, []).get(k)!).push(s);
     }
-    return [...m.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : compareLabels(a, b))).map(([key, shots]) => ({ key, shots }));
-  }, [pool, groupBy]);
+    const cmp =
+      groupBy === '__scene'
+        ? (a: string, b: string) => (sceneOrder.get(a) ?? 1e6) - (sceneOrder.get(b) ?? 1e6)
+        : (a: string, b: string) => (a === '' ? 1 : b === '' ? -1 : compareLabels(a, b));
+    return [...m.entries()]
+      .sort(([a], [b]) => cmp(a, b))
+      .map(([key, shots]) => ({ key, label: groupBy === '__scene' ? (key ? sceneTitle(scenes.get(key)) : '') : key, shots }));
+  }, [pool, groupBy, p, sceneOrder, scenes]);
 
   const ordered = useMemo(() => groups.flatMap((g) => g.shots.map((s) => s.id)), [groups]);
   const ms = useMultiSelect(ordered);
   const dayId = target || p.days[0]?.id || '';
-  const groupField = p.fields.find((f) => f.id === groupBy);
+  const groupName = groupBy === '__scene' ? 'scène' : groupBy === '__loc' ? 'lieu' : p.fields.find((f) => f.id === groupBy)?.name.toLowerCase() ?? 'valeur';
   const selMinutes = ms.ordered.reduce((a, id) => a + shotMinutes(p.shots.find((s) => s.id === id), p.settings.defaultShootMin), 0);
 
   const place = (ids: string[]) => {
@@ -155,6 +176,8 @@ function Pool() {
           <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
             <option value="fiction">ordre du film</option>
             <option value="label">numéro</option>
+            {p.scenes.length > 0 && <option value="__scene">scène</option>}
+            <option value="__loc">lieu (du plan ou de sa scène)</option>
             {timed && <option value="min">temps de tournage</option>}
             {p.fields.map((f) => (
               <option key={f.id} value={f.id}>
@@ -167,6 +190,8 @@ function Pool() {
           Regrouper par
           <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
             <option value="">aucun</option>
+            {p.scenes.length > 0 && <option value="__scene">scène</option>}
+            <option value="__loc">lieu (du plan ou de sa scène)</option>
             {p.fields
               .filter((f) => f.type !== 'longtext')
               .map((f) => (
@@ -215,8 +240,8 @@ function Pool() {
               {groupBy && (
                 <div className="group-head">
                   <label className="check">
-                    <input type="checkbox" checked={all} onChange={() => ms.setMany(ids, !all)} aria-label={`Sélectionner le groupe ${g.key || 'sans valeur'}`} />
-                    <b>{g.key || `Sans ${groupField?.name.toLowerCase() ?? 'valeur'}`}</b>
+                    <input type="checkbox" checked={all} onChange={() => ms.setMany(ids, !all)} aria-label={`Sélectionner le groupe ${g.label || 'sans valeur'}`} />
+                    <b>{g.label || `Sans ${groupName}`}</b>
                   </label>
                   <span className="muted">
                     {g.shots.length} plan{g.shots.length > 1 ? 's' : ''}
@@ -237,10 +262,16 @@ function Pool() {
                   onClick={(e) => ms.toggle(s.id, e.shiftKey)}
                 >
                   <input type="checkbox" aria-label={`Sélectionner le plan ${s.label}`} checked={ms.sel.has(s.id)} readOnly tabIndex={-1} />
-                  <span className="pl-n">{s.label}</span>
+                  <span className="pl-n">
+                    {s.label}
+                    <ShiftBadge shift={s.timeShift} />
+                  </span>
                   <span className="pl-m">
                     <span className="pl-t">
-                      {[groupBy !== loc?.id && loc ? valueText(s.values[loc.id]) : '', ...p.fields.filter((f) => f.role === 'shotSize' || f.role === 'characters').map((f) => valueText(s.values[f.id]))]
+                      {[
+                        groupBy !== '__scene' && s.sceneId ? 'sc. ' + (scenes.get(s.sceneId)?.label ?? '?') : '',
+                        groupBy !== loc?.id && groupBy !== '__loc' ? shotLocation(s, p) : '',
+                        ...p.fields.filter((f) => f.role === 'shotSize' || f.role === 'characters').map((f) => valueText(s.values[f.id]))]
                         .filter(Boolean)
                         .join(' · ') || STATUS_LABEL[status.get(s.id)!]}
                     </span>

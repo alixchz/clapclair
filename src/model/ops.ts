@@ -143,3 +143,16 @@ export function deleteField(p: Project, id: string) {
   p.fields = p.fields.filter((f) => f.id !== id);
   for (const s of p.shots) delete s.values[id];
 }
+
+/* ---------- Scenes and characters ---------- */
+
+export function assignScene(p: Project, shotIds: string[], sceneId: string | null) {
+  const set = new Set(shotIds);
+  for (const s of p.shots) if (set.has(s.id)) s.sceneId = sceneId;
+}
+
+export function deleteScene(p: Project, id: string) {
+  p.scenes = p.scenes.filter((s) => s.id !== id);
+  for (const s of p.shots) if (s.sceneId === id) s.sceneId = null;
+  for (const c of p.characters) for (const k of c.costumes) k.sceneIds = k.sceneIds.filter((x) => x !== id);
+}

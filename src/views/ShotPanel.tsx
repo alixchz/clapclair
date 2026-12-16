@@ -1,4 +1,6 @@
+import { DurationInput, SceneSelect, SHIFT_LABEL } from '../components/scenes';
 import { DraftInput, FieldInput, RatingBadge, useConfirm } from '../components/ui';
+import type { TimeShift } from '../model/types';
 import { makeShot } from '../model/factory';
 import { bestRank, takeSummary } from '../model/numbering';
 import { deleteShots } from '../model/ops';
@@ -8,7 +10,7 @@ import { useDerived } from '../store/derived';
 import { useStore } from '../store/store';
 
 export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose: () => void; onOpen: (id: string) => void }) {
-  const { p, N, takes, status } = useDerived();
+  const { p, N, takes, status, cast } = useDerived();
   const update = useStore((s) => s.update);
   const { ask, node } = useConfirm();
   const i = p.shots.findIndex((s) => s.id === shotId);
@@ -50,6 +52,26 @@ export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose
             />
           </label>
         </div>
+        <div className="grid2">
+          <label className="fld">
+            Scène
+            <SceneSelect value={s.sceneId} onChange={(v) => edit((x) => (x.sceneId = v))} label="Scène du plan" />
+          </label>
+          <label className="fld">
+            Durée à l’écran (s ou mm:ss)
+            <DurationInput className="" label="Durée à l’écran" value={s.screenSec} onChange={(v) => edit((x) => (x.screenSec = v))} />
+          </label>
+          <label className="fld">
+            Temporalité
+            <select value={s.timeShift} onChange={(e) => edit((x) => (x.timeShift = e.target.value as TimeShift))}>
+              {(Object.keys(SHIFT_LABEL) as TimeShift[]).map((k) => (
+                <option key={k} value={k}>
+                  {SHIFT_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="row">
           <span className={`status ${st}`}>{STATUS_LABEL[st]}</span>
           <label className="check">
@@ -65,6 +87,23 @@ export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose
             <FieldInput field={f} value={s.values[f.id]} onChange={(v) => edit((x) => (x.values[f.id] = v))} />
           </label>
         ))}
+
+        {(cast.byShot.get(shotId)?.length ?? 0) > 0 && (
+          <div className="sub">
+            <h3>Personnages</h3>
+            <ul className="plain">
+              {cast.byShot.get(shotId)!.map((cid) => {
+                const c = p.characters.find((x) => x.id === cid)!;
+                return (
+                  <li key={cid}>
+                    {c.name}
+                    {c.actor && <span className="muted"> joué par {c.actor}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
         {props.length > 0 && (
           <div className="sub">

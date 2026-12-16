@@ -1,3 +1,4 @@
+import { actorSchedule, castLinks, fmtSec } from './cast';
 import { computeNumbering, isGoodTake, RATING_LABEL, takeSummary, type Numbering } from './numbering';
 import { PROP_STATUS_LABEL } from './props';
 import { dayTiming, dayTitle, fmtMin, shotStatus, STATUS_LABEL } from './schedule';
@@ -28,7 +29,8 @@ export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): str
   const shots = new Map(p.shots.map((s) => [s.id, s]));
   const size = fieldByRole(p, 'shotSize');
   const who = fieldByRole(p, 'characters');
-  const rows: string[][] = [['File Name', 'Camera #', 'Shot', 'Take', 'Good Take', 'Keywords', 'Comments', 'Description']];
+  const scenes = new Map(p.scenes.map((s) => [s.id, s]));
+  const rows: string[][] = [['File Name', 'Camera #', 'Scene', 'Shot', 'Take', 'Good Take', 'Keywords', 'Comments', 'Description']];
   for (const ev of p.events) {
     const files = N.files[ev.id];
     if (!files) continue;
@@ -41,6 +43,7 @@ export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): str
         rows.push([
           f.name,
           d.name,
+          (first?.sceneId && scenes.get(first.sceneId)?.label) || '',
           first ? 'P' + first.label : '',
           first ? String(N.takeIndex[ev.id][first.id]) : '',
           isGoodTake(ev) ? '1' : '',
@@ -50,7 +53,7 @@ export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): str
             .filter(Boolean)
             .join(', '),
         ]);
-      } else rows.push([f.name, d.name, '', '', '', 'hors app', 'fichier hors app', 'carte ' + f.card]);
+      } else rows.push([f.name, d.name, '', '', '', '', 'hors app', 'fichier hors app', 'carte ' + f.card]);
     }
   }
   return rows;
@@ -94,13 +97,18 @@ export function workbookSheets(p: Project): SheetOut[] {
       .flatMap((id) => Object.values(N.files[id] ?? {}).map((f) => f.name))
       .join(', ');
 
+  const sceneLabel = new Map(p.scenes.map((s) => [s.id, s.label]));
+  const SHIFT = { '': '', flashback: 'flash-back', flashforward: 'flash-forward' } as const;
   const découpage: SheetOut = {
     name: 'Découpage',
     rows: [
-      ['Plan', 'Statut', 'Planning', 'Temps de tournage (min)', ...fields.map((f) => f.name), 'Prises', 'Bonnes prises'],
+      ['Scène', 'Plan', 'Statut', 'Durée (s)', 'Temporalité', 'Planning', 'Temps de tournage (min)', ...fields.map((f) => f.name), 'Prises', 'Bonnes prises'],
       ...p.shots.map((s) => [
+        (s.sceneId && sceneLabel.get(s.sceneId)) || '',
         s.label,
         STATUS_LABEL[shotStatus(s, N)],
+        s.screenSec ?? '',
+        SHIFT[s.timeShift ?? ''],
         plan.get(s.id) ?? '',
         s.shootMin ?? '',
         ...fields.map((f) => valueText(s.values[f.id])),
@@ -108,7 +116,7 @@ export function workbookSheets(p: Project): SheetOut[] {
         goodFiles(s),
       ]),
     ],
-    widths: [8, 14, 22, 12, ...fields.map((f) => (f.type === 'longtext' ? 50 : 18)), 50, 24],
+    widths: [8, 8, 14, 9, 13, 22, 12, ...fields.map((f) => (f.type === 'longtext' ? 50 : 18)), 50, 24],
   };
 
   const planning: SheetOut = {
@@ -185,5 +193,30 @@ export function workbookSheets(p: Project): SheetOut[] {
       ]);
     }
   }
-  return [découpage, planning, accessoires, journal];
+  const links = castLinks(p);
+  const sched = actorSchedule(p, links);
+  const comédiens: SheetOut = {
+    name: 'Comédiens',
+    rows: [['Personnage', 'Joué par', 'Contact', 'Journée', 'Horaires', 'Plans', 'Costumes']],
+    widths: [20, 20, 22, 24, 14, 24, 36],
+  };
+  for (const c of p.characters) {
+    const costumes = c.costumes.map((k) => `${k.name} (${PROP_STATUS_LABEL[k.status]})`).join(', ');
+    const days = sched.get(c.id) ?? [];
+    if (!days.length) comédiens.rows.push([c.name, c.actor, c.contact, 'non planifié', '', '', costumes]);
+    days.forEach((a, i) =>
+      comédiens.rows.push([
+        i ? '' : c.name,
+        i ? '' : c.actor,
+        i ? '' : c.contact,
+        dayTitle(p.days[a.dayIndex], a.dayIndex),
+        a.start !== null && a.end !== null ? `${fmtMin(a.start)}–${fmtMin(a.end)}` : '',
+        a.shotIds.map((id) => shots.get(id)?.label ?? '?').join(', '),
+        i ? '' : costumes,
+      ]),
+    );
+  }
+  const total = p.shots.filter((s) => !s.skipped).reduce((a, s) => a + (s.screenSec ?? 0), 0);
+  découpage.rows.push([], ['', 'Durée totale estimée', '', fmtSec(total)]);
+  return [découpage, planning, comédiens, accessoires, journal];
 }

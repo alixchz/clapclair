@@ -21,3 +21,10 @@ test('planning switches panes on a phone', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Journées de tournage' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Plans à placer' })).toBeHidden();
 });
+
+test('timeline scrolls and selects on a phone', async ({ page }) => {
+  await openDemo(page);
+  await goTo(page, 'Frise');
+  await page.getByRole('listitem', { name: /^Plan 4\.b,/ }).click();
+  await expect(page.getByRole('region', { name: 'Plan 4.b sur la frise' })).toBeVisible();
+});

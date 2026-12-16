@@ -1,4 +1,5 @@
-import { makeDevice, makeProject } from '../model/factory';
+import { extractCharacters } from '../model/cast';
+import { makeCostume, makeDevice, makeProject } from '../model/factory';
 import { applyImport, guessMapping } from '../model/importer';
 import { addBlock, addDay, scheduleShots } from '../model/ops';
 import { extractProps } from '../model/props';
@@ -15,6 +16,19 @@ export function demoProject(): Project {
   p.settings.rolling[son.id] = true;
   p.crew = ['Alix', 'Sam', 'Noé'];
   p.props = extractProps(p).props;
+  // Scenes come from the "Séquence" column; give them a heading.
+  const sc = (l: string) => p.scenes.find((x) => x.label === l)!;
+  Object.assign(sc('1'), { title: 'Le retour', intExt: 'INT', location: 'Cuisine', time: 'Jour' });
+  Object.assign(sc('2'), { title: 'L’apéritif', intExt: 'INT', location: 'Salon', time: 'Soir' });
+  Object.assign(sc('3'), { title: 'Les clés', intExt: 'INT', location: 'Cuisine', time: 'Nuit' });
+  p.shots.find((s) => s.label === '4.b')!.timeShift = 'flashback';
+  p.characters = extractCharacters(p).characters;
+  const lea = p.characters.find((c) => c.name === 'Léa')!;
+  const tom = p.characters.find((c) => c.name === 'Tom')!;
+  lea.actor = 'Camille R.';
+  tom.actor = 'Hugo B.';
+  lea.costumes.push(makeCostume('Manteau rouge', { sceneIds: [sc('1').id, sc('2').id], status: 'found' }));
+  tom.costumes.push(makeCostume('Chemise blanche', { sceneIds: [sc('1').id, sc('2').id] }));
   const today = new Date();
   today.setDate(today.getDate() + 7);
   const d1 = p.days[0];

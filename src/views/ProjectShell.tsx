@@ -5,6 +5,8 @@ import { href, VIEWS, type ViewId } from '../lib/router';
 import { downloadBlob, fileSlug, writeWorkbook } from '../lib/sheets';
 import { useProject, useStore } from '../store/store';
 import { Breakdown } from './Breakdown';
+import { CastView } from './CastView';
+import { TimelineView } from './TimelineView';
 import { ImportDialog } from './ImportDialog';
 import { Planning } from './Planning';
 import { PropsView } from './PropsView';
@@ -61,7 +63,9 @@ export function ProjectShell({ view }: { view: ViewId }) {
       </header>
       <main className="view">
         {view === 'decoupage' && <Breakdown onImport={() => setImporting(true)} />}
+        {view === 'frise' && <TimelineView />}
         {view === 'planning' && <Planning />}
+        {view === 'personnages' && <CastView />}
         {view === 'accessoires' && <PropsView />}
         {view === 'tournage' && <Shooting />}
         {view === 'reglages' && <Settings />}

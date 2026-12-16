@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { DurationInput, ScenesDialog, ShiftBadge } from '../components/scenes';
 import { Empty, ResizableTh, useColumnWidths, useConfirm, useMultiSelect, RatingBadge, Modal } from '../components/ui';
-import { makeShot } from '../model/factory';
+import { fmtSec, orderedScenes, sceneStats, sceneTitle } from '../model/cast';
+import { makeScene, makeShot } from '../model/factory';
 import { valueText } from '../model/exports';
-import { deleteShots, scheduleShots } from '../model/ops';
+import { assignScene, deleteShots, scheduleShots } from '../model/ops';
+import type { TimeShift } from '../model/types';
 import { dayTitle, shotBest, STATUS_LABEL, type ShotStatus } from '../model/schedule';
 import { useDerived } from '../store/derived';
 import { useStore } from '../store/store';
@@ -11,7 +14,7 @@ import { ShotPanel } from './ShotPanel';
 const FILTERS: (ShotStatus | 'all')[] = ['all', 'todo', 'started', 'done', 'skipped'];
 
 export function Breakdown({ onImport }: { onImport: () => void }) {
-  const { p, N, takes, status, dayOf } = useDerived();
+  const { p, N, takes, status, dayOf, scenes } = useDerived();
   const update = useStore((s) => s.update);
   const notify = useStore((s) => s.notify);
   const [q, setQ] = useState('');
@@ -19,11 +22,17 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const [cols, setCols] = useState(false);
   const [bulkMin, setBulkMin] = useState(false);
+  const [scenesOpen, setScenesOpen] = useState<string | true | null>(null);
+  const [byScene, setByScene] = useState(true);
   const { ask, node } = useConfirm();
+  const stats = useMemo(() => sceneStats(p, status), [p, status]);
+  const hasScenes = p.scenes.length > 0;
 
   const fields = p.fields.filter((f) => !f.hidden);
   const { widths, set } = useColumnWidths(p.id + ':breakdown', {
-    label: 70,
+    scene: 64,
+    label: 80,
+    sec: 74,
     status: 120,
     takes: 76,
     min: 80,
@@ -36,9 +45,10 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
     return p.shots.filter((s) => {
       if (filter !== 'all' && status.get(s.id) !== filter) return false;
       if (!needle) return true;
-      return (s.label + ' ' + Object.values(s.values).map(valueText).join(' ')).toLowerCase().includes(needle);
+      const sc = s.sceneId ? scenes.get(s.sceneId) : undefined;
+      return (s.label + ' ' + Object.values(s.values).map(valueText).join(' ') + ' ' + (sc ? sceneTitle(sc) : '')).toLowerCase().includes(needle);
     });
-  }, [p.shots, q, filter, status]);
+  }, [p.shots, q, filter, status, scenes]);
   const visibleIds = useMemo(() => visible.map((s) => s.id), [visible]);
   const ms = useMultiSelect(visibleIds);
   const counts = useMemo(() => {
@@ -90,6 +100,12 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
             ))}
           </div>
           <span className="grow" />
+          {hasScenes && (
+            <label className="check">
+              <input type="checkbox" checked={byScene} onChange={(e) => setByScene(e.target.checked)} /> Par scène
+            </label>
+          )}
+          <button onClick={() => setScenesOpen(true)}>Scènes</button>
           <button onClick={() => setCols(true)}>Colonnes</button>
           <button onClick={onImport}>Importer une shotlist</button>
           <button
@@ -113,6 +129,46 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
               Abandonner / réactiver
             </button>
             <button onClick={() => setBulkMin(true)}>Temps de tournage…</button>
+            <select
+              aria-label="Scène de la sélection"
+              value=""
+              onChange={(e) => {
+                const v = e.target.value;
+                if (!v) return;
+                if (v === '__new') {
+                  const sc = makeScene(String(p.scenes.length + 1));
+                  bulk((d) => {
+                    d.scenes.push(sc);
+                    assignScene(d, ms.ordered, sc.id);
+                  }, `Scène ${sc.label} créée`);
+                  setScenesOpen(sc.id);
+                } else bulk((d) => assignScene(d, ms.ordered, v === '__none' ? null : v), v === '__none' ? 'Retirés de leur scène' : 'Scène mise à jour');
+              }}
+            >
+              <option value="">Scène…</option>
+              <option value="__new">Nouvelle scène avec la sélection</option>
+              {orderedScenes(p).map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  Mettre dans la scène {sc.label}
+                  {sc.title ? ` : ${sc.title}` : ''}
+                </option>
+              ))}
+              <option value="__none">Retirer de la scène</option>
+            </select>
+            <select
+              aria-label="Temporalité de la sélection"
+              value=""
+              onChange={(e) => {
+                const v = e.target.value as TimeShift | 'none';
+                if (!e.target.value) return;
+                bulk((d) => d.shots.forEach((s) => ms.sel.has(s.id) && (s.timeShift = v === 'none' ? '' : v)), 'Temporalité mise à jour');
+              }}
+            >
+              <option value="">Temporalité…</option>
+              <option value="flashback">Flash-back</option>
+              <option value="flashforward">Flash-forward</option>
+              <option value="none">Temps de la scène</option>
+            </select>
             <select
               aria-label="Ajouter au planning"
               value=""
@@ -158,8 +214,14 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                     onChange={(e) => ms.setMany(visibleIds, e.target.checked)}
                   />
                 </th>
+                {(!byScene || !hasScenes) && (
+                  <ResizableTh width={widths.scene} onResize={(w) => set('scene', w)}>
+                    Scène
+                  </ResizableTh>
+                )}
                 <ResizableTh width={widths.label} onResize={(w) => set('label', w)}>Plan</ResizableTh>
                 <ResizableTh width={widths.status} onResize={(w) => set('status', w)}>Statut</ResizableTh>
+                <ResizableTh width={widths.sec} onResize={(w) => set('sec', w)}>Durée (s)</ResizableTh>
                 <ResizableTh width={widths.takes} onResize={(w) => set('takes', w)}>Prises</ResizableTh>
                 <ResizableTh width={widths.min} onResize={(w) => set('min', w)}>Tournage</ResizableTh>
                 {fields.map((f) => (
@@ -171,13 +233,38 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
               </tr>
             </thead>
             <tbody>
-              {visible.map((s) => {
+              {visible.map((s, i) => {
                 const st = status.get(s.id)!;
                 const nt = N.shotTakes[s.id]?.length ?? 0;
                 const day = dayOf.get(s.id);
                 const di = day ? dayIndex.get(day)! : -1;
+                const sc = s.sceneId ? scenes.get(s.sceneId) : undefined;
+                const newScene = byScene && hasScenes && (i === 0 || visible[i - 1].sceneId !== s.sceneId);
+                const ss = stats.get(s.sceneId);
                 return (
-                  <tr key={s.id} className={`st-${st} ${open === s.id ? 'open' : ''} ${ms.sel.has(s.id) ? 'sel' : ''}`} onClick={() => setOpen(s.id)}>
+                  <Fragment key={s.id}>
+                    {newScene && (
+                      <tr className="scene-head">
+                        <td colSpan={7 + fields.length}>
+                          <div className="scene-head-in">
+                            <b>{sceneTitle(sc)}</b>
+                            {ss && (
+                              <span className="muted">
+                                {ss.shots} plan{ss.shots > 1 ? 's' : ''}, {fmtSec(ss.seconds)}
+                                {ss.unknownSec ? ` (+${ss.unknownSec} sans durée)` : ''}, {ss.byStatus.done}/{ss.shots - ss.byStatus.skipped} dans la boîte
+                              </span>
+                            )}
+                            {sc?.summary && <span className="muted scene-sum">{sc.summary}</span>}
+                            {sc && (
+                              <button className="small" onClick={() => setScenesOpen(sc.id)} aria-label={`Modifier la scène ${sc.label}`}>
+                                Modifier
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  <tr className={`st-${st} ${open === s.id ? 'open' : ''} ${ms.sel.has(s.id) ? 'sel' : ''}`} onClick={() => setOpen(s.id)}>
                     <td className="chk" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
@@ -187,13 +274,23 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                         onClick={(e) => ms.toggle(s.id, e.shiftKey)}
                       />
                     </td>
+                    {(!byScene || !hasScenes) && <td className="sc-lbl">{sc?.label ?? <span className="muted">—</span>}</td>}
                     <td className="lbl">
                       <button className="link" aria-label={`Ouvrir le plan ${s.label}`}>
                         {s.label}
                       </button>
+                      <ShiftBadge shift={s.timeShift} />
                     </td>
                     <td>
                       <span className={`status ${st}`}>{STATUS_LABEL[st]}</span>
+                    </td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <DurationInput
+                        className="cell-input num"
+                        label={`Durée du plan ${s.label}`}
+                        value={s.screenSec}
+                        onChange={(v) => update((d) => void (d.shots.find((x) => x.id === s.id)!.screenSec = v))}
+                      />
                     </td>
                     <td>{nt > 0 && <RatingBadge rank={shotBest(s.id, N, takes)}>{nt}</RatingBadge>}</td>
                     <td className="num">{s.shootMin ?? <span className="muted">{p.settings.defaultShootMin}</span>} min</td>
@@ -204,6 +301,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                     ))}
                     <td>{day ? dayTitle(p.days[di], di) : <span className="muted">—</span>}</td>
                   </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -225,6 +323,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
           </div>
         </Modal>
       )}
+      {scenesOpen && <ScenesDialog focus={scenesOpen === true ? undefined : scenesOpen} onClose={() => setScenesOpen(null)} />}
       {bulkMin && <BulkMinutes count={ms.count} onClose={() => setBulkMin(false)} onApply={(v) => bulk((d) => d.shots.forEach((s) => ms.sel.has(s.id) && (s.shootMin = v)), 'Temps de tournage mis à jour')} />}
       {node}
     </div>

@@ -1,5 +1,8 @@
 import {
   SCHEMA_VERSION,
+  type Character,
+  type Costume,
+  type Scene,
   type Device,
   type FieldDef,
   type Project,
@@ -20,7 +23,19 @@ export function makeDevice(name: string, over: Partial<Device> = {}): Device {
 }
 
 export function makeShot(label: string, over: Partial<Shot> = {}): Shot {
-  return { id: uid(), label, values: {}, shootMin: null, done: false, skipped: false, ...over };
+  return { id: uid(), label, values: {}, shootMin: null, done: false, skipped: false, sceneId: null, screenSec: null, timeShift: '', ...over };
+}
+
+export function makeScene(label: string, over: Partial<Scene> = {}): Scene {
+  return { id: uid(), label, title: '', intExt: '', time: '', location: '', summary: '', ...over };
+}
+
+export function makeCharacter(name: string, over: Partial<Character> = {}): Character {
+  return { id: uid(), name, actor: '', contact: '', notes: '', aliases: [], costumes: [], ...over };
+}
+
+export function makeCostume(name: string, over: Partial<Costume> = {}): Costume {
+  return { id: uid(), name, status: 'todo', sceneIds: [], notes: '', ...over };
 }
 
 export function makeProp(name: string, over: Partial<Prop> = {}): Prop {
@@ -66,6 +81,8 @@ export function makeProject(name = 'Nouveau tournage'): Project {
       makeField('Réplique', { type: 'longtext', role: 'dialogue' }),
     ],
     shots: [],
+    scenes: [],
+    characters: [],
     props: [],
     crew: [],
     days: [makeDay({ label: 'Jour 1' })],
@@ -93,6 +110,8 @@ export function migrate(raw: unknown): Project {
     ...p,
     schemaVersion: SCHEMA_VERSION,
     fields: p.fields ?? base.fields,
+    scenes: p.scenes ?? [],
+    characters: p.characters ?? [],
     props: p.props ?? [],
     crew: p.crew ?? [],
     days: p.days?.length ? p.days : base.days,
@@ -101,6 +120,16 @@ export function migrate(raw: unknown): Project {
     settings: { ...base.settings, ...(p.settings ?? {}) },
   } as Project;
   out.shots = out.shots.map((s) => ({ ...makeShot(s.label), ...s, values: s.values ?? {} }));
+  // v1 -> v2: the screen duration was a custom property with role "screenSeconds".
+  const legacy = out.fields.find((f) => (f.role as string) === 'screenSeconds');
+  if (legacy) {
+    for (const s of out.shots) {
+      const v = s.values[legacy.id];
+      if (s.screenSec == null && typeof v === 'number') s.screenSec = v;
+      delete s.values[legacy.id];
+    }
+    out.fields = out.fields.filter((f) => f !== legacy);
+  }
   return out;
 }
 

@@ -8,12 +8,14 @@ import { PROP_STATUS_LABEL } from '../model/props';
 import { dayTiming, dayTitle, fmtMin, STATUS_LABEL } from '../model/schedule';
 import type { Rating } from '../model/types';
 import { useDerived } from '../store/derived';
+import { SHIFT_LABEL } from '../components/scenes';
+import { fmtSec, sceneTitle, shotLocation } from '../model/cast';
 import { useStore } from '../store/store';
 
 const ALL = '__all__';
 
 export function Shooting() {
-  const { p, N, shots, status, takes } = useDerived();
+  const { p, N, shots, status, takes, scenes, cast } = useDerived();
   const update = useStore((s) => s.update);
   const notify = useStore((s) => s.notify);
   const [pane, setPane] = useState<'list' | 'shot' | 'journal'>('shot');
@@ -88,11 +90,16 @@ export function Shooting() {
   const roleField = (role: string) => p.fields.find((f) => f.role === role);
   const desc = roleField('description');
   const dial = roleField('dialogue');
-  const chips = ['shotSize', 'location', 'characters']
-    .map(roleField)
-    .filter((f): f is NonNullable<typeof f> => !!f)
-    .map((f) => (shot ? valueText(shot.values[f.id]) : ''))
-    .filter(Boolean);
+  const chips = [
+    ...['shotSize']
+      .map(roleField)
+      .filter((f): f is NonNullable<typeof f> => !!f)
+      .map((f) => (shot ? valueText(shot.values[f.id]) : '')),
+    shot ? shotLocation(shot, p) : '',
+    shot?.screenSec != null ? fmtSec(shot.screenSec) + ' à l’écran' : '',
+  ].filter(Boolean);
+  const scene = shot?.sceneId ? scenes.get(shot.sceneId) : undefined;
+  const castHere = shot ? (cast.byShot.get(shot.id) ?? []).map((id) => p.characters.find((c) => c.id === id)!) : [];
   const others = p.fields.filter((f) => !f.role || f.role === 'notes');
   const shotProps = shot ? p.props.filter((x) => x.shotIds.includes(shot.id)) : [];
 
@@ -163,7 +170,11 @@ export function Shooting() {
               <div className="sh-head">
                 <div className="sh-n">{shot.label}</div>
                 <div className="sh-m">
-                  <span className={`status ${status.get(shot.id)}`}>{STATUS_LABEL[status.get(shot.id)!]}</span>
+                  <span className="row tight">
+                    <span className={`status ${status.get(shot.id)}`}>{STATUS_LABEL[status.get(shot.id)!]}</span>
+                    {shot.timeShift && <span className={`shift ${shot.timeShift} long`}>{SHIFT_LABEL[shot.timeShift]}</span>}
+                  </span>
+                  {scene && <div className="sh-scene">{sceneTitle(scene)}</div>}
                   <div className="muted">{chips.join(' · ')}</div>
                 </div>
                 <div className="row tight">
@@ -194,6 +205,21 @@ export function Shooting() {
                     <span className="muted">{f.name}</span> {valueText(shot.values[f.id])}
                   </div>
                 ))}
+              {castHere.length > 0 && (
+                <div className="kv">
+                  <span className="muted">Personnages</span>{' '}
+                  {castHere.map((c) => {
+                    const costume = c.costumes.find((k) => scene && k.sceneIds.includes(scene.id));
+                    return (
+                      <span key={c.id} className="pchip cast">
+                        <b>{c.name}</b>
+                        {c.actor && ` (${c.actor})`}
+                        {costume && <span className="muted"> · {costume.name}</span>}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
               {shotProps.length > 0 && (
                 <div className="kv">
                   <span className="muted">Accessoires</span>{' '}

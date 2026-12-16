@@ -13,6 +13,7 @@ import {
   type SheetData,
 } from '../model/importer';
 import { extractProps } from '../model/props';
+import { extractCharacters } from '../model/cast';
 import type { FieldRole, FieldType } from '../model/types';
 import { readSpreadsheet } from '../lib/sheets';
 import { useProject, useStore } from '../store/store';
@@ -56,7 +57,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       m.map((x) => {
         if (x.col === col) return { ...x, target: t };
         // Only one column can be the shot number, the shooting time or "done".
-        if (['label', 'shootMin', 'done'].includes(t.kind) && x.target.kind === t.kind) return { ...x, target: { kind: 'ignore' } };
+        if (['label', 'shootMin', 'done', 'screenSec', 'scene'].includes(t.kind) && x.target.kind === t.kind) return { ...x, target: { kind: 'ignore' } };
         return x;
       }),
     );
@@ -80,8 +81,14 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       next = { ...next, props: r.props };
       if (r.added) extra = `, ${r.added} accessoire${r.added > 1 ? 's' : ''} détecté${r.added > 1 ? 's' : ''}`;
     }
+    if (next.fields.some((f) => f.role === 'characters')) {
+      const r = extractCharacters(next);
+      next = { ...next, characters: r.characters };
+      if (r.added) extra += `, ${r.added} personnage${r.added > 1 ? 's' : ''}`;
+    }
     replace({ ...next, updatedAt: Date.now() });
     const s = preview.stats;
+    if (s.newScenes) extra += `, ${s.newScenes} scène${s.newScenes > 1 ? 's' : ''}`;
     notify(`${s.added + s.updated} plans importés${s.updated ? ` (${s.updated} mis à jour)` : ''}${extra}`);
     onClose();
   };
@@ -207,11 +214,13 @@ function MapRow({ m, fields, onChange }: { m: ColumnMapping; fields: ReturnType<
             const v = e.target.value;
             if (v.startsWith('field:')) onChange({ kind: 'field', fieldId: v.slice(6) });
             else if (v === 'new') onChange({ kind: 'new', name: m.header || `Colonne ${colName(m.col)}`, type: 'text' });
-            else onChange({ kind: v as 'ignore' | 'label' | 'shootMin' | 'done' });
+            else onChange({ kind: v as 'ignore' | 'label' | 'shootMin' | 'done' | 'screenSec' | 'scene' });
           }}
         >
           <option value="ignore">Ignorer</option>
           <option value="label">Numéro du plan</option>
+          <option value="scene">Scène (numéro)</option>
+          <option value="screenSec">Durée à l’écran (s)</option>
           <option value="shootMin">Temps de tournage (min)</option>
           <option value="done">Dans la boîte (case cochée)</option>
           {fields.length > 0 && (

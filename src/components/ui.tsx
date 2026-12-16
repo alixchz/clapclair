@@ -142,6 +142,21 @@ export function FieldInput(props: {
 }
 
 /**
+ * Local draft that follows the stored value. Synced during render, not in an
+ * effect, so that switching to another record never shows (or commits) the
+ * previous record's text for a frame.
+ */
+function useSyncedDraft(value: string) {
+  const [draft, setDraft] = useState(value);
+  const [prev, setPrev] = useState(value);
+  if (value !== prev) {
+    setPrev(value);
+    setDraft(value);
+  }
+  return { value: value !== prev ? value : draft, set: setDraft };
+}
+
+/**
  * Inputs that keep a local draft and commit on blur / Enter, so that every
  * keystroke does not create an undo step.
  */
@@ -150,14 +165,14 @@ export function DraftInput({
   onCommit,
   ...rest
 }: { value: string; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const draft = useSyncedDraft(value);
+  const setDraft = draft.set;
   return (
     <input
       {...rest}
-      value={draft}
+      value={draft.value}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft !== value && onCommit(draft)}
+      onBlur={() => draft.value !== value && onCommit(draft.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         if (e.key === 'Escape') setDraft(value);
@@ -172,9 +187,9 @@ export function DraftText({
   onCommit,
   ...rest
 }: { value: string; onCommit: (v: string) => void } & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return <textarea {...rest} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => draft !== value && onCommit(draft)} />;
+  const draft = useSyncedDraft(value);
+  const setDraft = draft.set;
+  return <textarea {...rest} value={draft.value} onChange={(e) => setDraft(e.target.value)} onBlur={() => draft.value !== value && onCommit(draft.value)} />;
 }
 
 /* ---------- Ratings ---------- */

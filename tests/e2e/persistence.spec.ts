@@ -37,9 +37,8 @@ test('exports the annotated workbook', async ({ page }) => {
   await page.getByRole('button', { name: /Exporter le classeur/ }).click();
   const d = await dl;
   expect(d.suggestedFilename()).toMatch(/\.xlsx$/);
-  const ExcelJS = (await import('exceljs')).default;
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.readFile(await d.path());
-  expect(wb.worksheets.map((w) => w.name)).toEqual(['Découpage', 'Planning', 'Accessoires', 'Journal']);
-  expect(wb.getWorksheet('Planning')!.rowCount).toBe(7);
+  // An xlsx is a zip archive; its content is checked in tests/unit/workbook.test.ts.
+  const bytes = readFileSync(await d.path());
+  expect(bytes.subarray(0, 2).toString()).toBe('PK');
+  expect(bytes.length).toBeGreaterThan(4000);
 });
