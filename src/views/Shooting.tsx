@@ -34,7 +34,23 @@ export function Shooting() {
   }, [p.settings.currentDayId, p.days, status]);
   const day = p.days.find((d) => d.id === dayId);
 
-  const list = useMemo(() => {
+  // Device-level preference: hide shots already in the can or dropped.
+  const [hideDone, setHideDone] = useState(() => {
+    try {
+      return localStorage.getItem('clapclair:shoot-hide-done') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleHide = (on: boolean) => {
+    setHideDone(on);
+    try {
+      localStorage.setItem('clapclair:shoot-hide-done', on ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+  };
+  const planned = useMemo(() => {
     if (!day) return p.shots.filter((s) => !s.skipped).map((s) => ({ shot: s, start: null as number | null }));
     const tm = dayTiming(day, shots, p.settings.defaultShootMin);
     return tm.items.flatMap((ti) => (ti.item.kind === 'shot' && shots.get(ti.item.shotId) ? [{ shot: shots.get(ti.item.shotId)!, start: ti.start }] : []));
@@ -43,7 +59,11 @@ export function Shooting() {
   const currentId =
     p.settings.currentShotId && shots.has(p.settings.currentShotId)
       ? p.settings.currentShotId
-      : (list.find((x) => status.get(x.shot.id) !== 'done' && status.get(x.shot.id) !== 'skipped') ?? list[0])?.shot.id;
+      : (planned.find((x) => status.get(x.shot.id) !== 'done' && status.get(x.shot.id) !== 'skipped') ?? planned[0])?.shot.id;
+  const isOver = (id: string) => status.get(id) === 'done' || status.get(id) === 'skipped';
+  // The current shot stays listed even when it is done, so the view never jumps.
+  const list = hideDone ? planned.filter((x) => !isOver(x.shot.id) || x.shot.id === currentId) : planned;
+  const hidden = planned.length - list.length;
   const shot = currentId ? shots.get(currentId) : undefined;
   const idx = list.findIndex((x) => x.shot.id === currentId);
   const setCurrent = (id: string) => update((d) => void (d.settings.currentShotId = id), { undo: false });
@@ -64,7 +84,8 @@ export function Shooting() {
   };
   const doneNext = () => {
     if (!shot) return;
-    const after = list.slice(idx + 1).find((x) => !['done', 'skipped'].includes(status.get(x.shot.id)!)) ?? list.find((x, i) => i !== idx && !['done', 'skipped'].includes(status.get(x.shot.id)!));
+    const pIdx = planned.findIndex((x) => x.shot.id === shot.id);
+    const after = planned.slice(pIdx + 1).find((x) => !['done', 'skipped'].includes(status.get(x.shot.id)!)) ?? planned.find((x, i) => i !== pIdx && !['done', 'skipped'].includes(status.get(x.shot.id)!));
     update((d) => {
       d.shots.find((s) => s.id === shot.id)!.done = true;
       d.settings.currentShotId = after?.shot.id ?? shot.id;
@@ -131,9 +152,14 @@ export function Shooting() {
               ))}
               <option value={ALL}>Tous les plans, ordre du film</option>
             </select>
+            <label className="check small-txt">
+              <input type="checkbox" checked={hideDone} onChange={(e) => toggleHide(e.target.checked)} /> Masquer ce qui est dans la boîte
+              {hideDone && hidden > 0 && <span className="muted"> ({hidden})</span>}
+            </label>
           </div>
           <ol className="slist">
             {!list.length && <li className="muted pad">{day ? 'Aucun plan dans cette journée : place-les dans Planning.' : 'Aucun plan.'}</li>}
+            {hideDone && planned.length > 0 && list.length === 1 && isOver(list[0].shot.id) && <li className="muted pad">Tous les plans de cette journée sont dans la boîte.</li>}
             {list.map(({ shot: s, start }) => {
               const st = status.get(s.id)!;
               const n = N.shotTakes[s.id]?.length ?? 0;

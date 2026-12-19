@@ -2069,3 +2069,7 @@ kbd {
   font-size: 22px;
   white-space: nowrap;
 }
+.shoot-list .pane-head {
+  flex-wrap: wrap;
+  gap: 6px;
+}

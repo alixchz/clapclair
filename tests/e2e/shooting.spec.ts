@@ -65,3 +65,25 @@ test('format resets numbering per device setting', async ({ page }) => {
   await expect(page.getByLabel('Prochain fichier Son')).toContainText('ZOOM0001.WAV');
   await expect(page.getByLabel('Prochain fichier Cam A')).toContainText('C0002.MP4');
 });
+
+test('the shot list can hide what is already shot or dropped', async ({ page }) => {
+  await openDemo(page);
+  await goTo(page, 'Tournage');
+  const list = page.getByRole('region', { name: 'Plans à tourner' });
+  const rows = list.locator('.srow .pl-n');
+  await expect(rows).toHaveText(['1', '5', '2']);
+
+  await list.getByRole('checkbox', { name: /Masquer ce qui est dans la boîte/ }).check();
+  await expect(rows).toHaveText(['1', '5', '2']);
+  // In the can: shot 1 stays listed while it is the current one, then disappears.
+  await page.getByRole('button', { name: /Dans la boîte, plan suivant/ }).click();
+  await expect(rows).toHaveText(['5', '2']);
+  await expect(list).toContainText('(1)');
+
+  // The choice is kept, and unticking shows everything again.
+  await page.waitForTimeout(500); // debounced save
+  await page.reload();
+  await expect(rows).toHaveText(['5', '2']);
+  await list.getByRole('checkbox', { name: /Masquer ce qui est dans la boîte/ }).uncheck();
+  await expect(rows).toHaveText(['1', '5', '2']);
+});
