@@ -92,3 +92,15 @@ describe('migration', () => {
     expect(m.characters).toEqual([]);
   });
 });
+
+describe('type guessing', () => {
+  it('treats often-repeated values as choices, even long ones', async () => {
+    const { guessType } = await import('../../src/model/importer');
+    const moves = ['Travelling arrière ou dézoome numérique', 'Fixe (ou sur shoulder)', 'Panoramique lent de gauche à droite'];
+    const col = Array.from({ length: 30 }, (_, i) => moves[i % 3] + (i % 3 === 0 ? ' vers le visage de P1' : ''));
+    expect(guessType(col)).toBe('select');
+    // Unique long sentences stay long text.
+    expect(guessType(col.map((t, i) => `${t} ${i}`))).toBe('longtext');
+    expect(guessType(['a\nb', 'c', 'd'])).toBe('longtext');
+  });
+});

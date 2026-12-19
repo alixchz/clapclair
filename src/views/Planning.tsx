@@ -195,7 +195,8 @@ function Pool() {
             {p.scenes.length > 0 && <option value="__scene">scène</option>}
             <option value="__loc">lieu (du plan ou de sa scène)</option>
             {p.fields
-              .filter((f) => f.type !== 'longtext')
+              // Action and dialogue differ for every shot: grouping by them makes no sense.
+              .filter((f) => f.role !== 'description' && f.role !== 'dialogue')
               .map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}

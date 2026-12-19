@@ -49,3 +49,15 @@ test('shift-click selects a range and drag & drop places shots', async ({ page }
   await day2.locator('.day-item').first().dragTo(pool);
   await expect(rows).toHaveCount(3);
 });
+
+test('any property can group the shots to place, long text included', async ({ page }, info) => {
+  await createProject(page, 'Regrouper');
+  await importSample(page, info.outputDir);
+  await goTo(page, 'Réglages');
+  await page.getByLabel('Type de Valeur').selectOption('longtext');
+  await goTo(page, 'Planning');
+  const group = page.getByRole('region', { name: 'Plans à placer' }).getByLabel('Regrouper par');
+  await expect(group.locator('option', { hasText: 'Action' })).toHaveCount(0);
+  await group.selectOption({ label: 'Valeur' });
+  await expect(page.locator('.group-head b')).toHaveText(['Insert', 'Large', 'Moyen', 'Serré']);
+});

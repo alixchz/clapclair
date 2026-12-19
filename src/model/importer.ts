@@ -114,9 +114,12 @@ export function guessType(values: Cell[], role?: FieldRole): FieldType {
     return 'number';
   if (v.every((c) => typeof c === 'boolean' || /^(true|false|vrai|faux)$/i.test(cellText(c)))) return 'checkbox';
   const texts = v.map(cellText);
-  if (texts.some((t) => t.includes('\n')) || texts.reduce((a, t) => a + t.length, 0) / texts.length > 40) return 'longtext';
+  if (texts.some((t) => t.includes('\n'))) return 'longtext';
+  const avg = texts.reduce((a, t) => a + t.length, 0) / texts.length;
   const distinct = new Set(texts.map((t) => t.toLowerCase())).size;
-  if (distinct <= Math.max(8, Math.ceil(texts.length * 0.4)) && texts.length >= 3) return 'select';
+  // Values that come back often ("Fixe", "Travelling avant") are choices, even when a bit long.
+  if (texts.length >= 3 && avg <= 80 && distinct <= Math.max(8, Math.ceil(texts.length * 0.4))) return 'select';
+  if (avg > 40) return 'longtext';
   return 'text';
 }
 
