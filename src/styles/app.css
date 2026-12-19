@@ -1444,11 +1444,18 @@ kbd {
   background: rgba(10, 14, 18, 0.45);
 }
 .modal-body {
+  /* Take the dialog's remaining height and scroll. */
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 18px 20px;
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.modal-body > * {
+  /* Children keep their height; the body scrolls instead of squashing them. */
+  flex-shrink: 0;
 }
 .modal-body h2 {
   font-size: 19px;
@@ -1457,6 +1464,7 @@ kbd {
   margin: 0;
 }
 .modal-actions {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

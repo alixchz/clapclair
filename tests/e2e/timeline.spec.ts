@@ -42,3 +42,21 @@ test('timeline shows the film to scale and tracks what is shot', async ({ page }
   await page.getByLabel('Mettre en évidence un personnage').selectOption({ label: 'Tom (Hugo B.)' });
   await expect(page.locator('.tl-shot.dim')).toHaveCount(3);
 });
+
+test('screen duration can be edited from the shooting view', async ({ page }) => {
+  await openDemo(page);
+  await goTo(page, 'Tournage');
+  const dur = page.getByLabel('Durée à l’écran du plan 1');
+  await expect(dur).toHaveValue('6');
+  await dur.fill('12');
+  // Typing digits in the field must not trigger the rating shortcuts.
+  await dur.press('Enter');
+  await expect(page.locator('.journal > li')).toHaveCount(0);
+  // Next shot: the field shows that shot's duration, not the previous one.
+  await page.getByRole('button', { name: 'Plan suivant', exact: true }).click();
+  await expect(page.getByLabel('Durée à l’écran du plan 5')).toHaveValue('2');
+  await goTo(page, 'Frise');
+  await expect(page.getByText('Durée estimée 0:34')).toBeVisible();
+  await goTo(page, 'Découpage');
+  await expect(page.getByLabel('Durée du plan 1')).toHaveValue('12');
+});

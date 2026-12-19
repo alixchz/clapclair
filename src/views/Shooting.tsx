@@ -8,8 +8,8 @@ import { PROP_STATUS_LABEL } from '../model/props';
 import { dayTiming, dayTitle, fmtMin, STATUS_LABEL } from '../model/schedule';
 import type { Rating } from '../model/types';
 import { useDerived } from '../store/derived';
-import { SHIFT_LABEL } from '../components/scenes';
-import { fmtSec, sceneTitle, shotLocation } from '../model/cast';
+import { DurationInput, SHIFT_LABEL } from '../components/scenes';
+import { sceneTitle, shotLocation } from '../model/cast';
 import { useStore } from '../store/store';
 
 const ALL = '__all__';
@@ -96,7 +96,6 @@ export function Shooting() {
       .filter((f): f is NonNullable<typeof f> => !!f)
       .map((f) => (shot ? valueText(shot.values[f.id]) : '')),
     shot ? shotLocation(shot, p) : '',
-    shot?.screenSec != null ? fmtSec(shot.screenSec) + ' à l’écran' : '',
   ].filter(Boolean);
   const scene = shot?.sceneId ? scenes.get(shot.sceneId) : undefined;
   const castHere = shot ? (cast.byShot.get(shot.id) ?? []).map((id) => p.characters.find((c) => c.id === id)!) : [];
@@ -176,6 +175,16 @@ export function Shooting() {
                   </span>
                   {scene && <div className="sh-scene">{sceneTitle(scene)}</div>}
                   <div className="muted">{chips.join(' · ')}</div>
+                  <label className="inline-fld sh-dur">
+                    Durée à l’écran
+                    <DurationInput
+                      key={shot.id}
+                      label={`Durée à l’écran du plan ${shot.label}`}
+                      value={shot.screenSec}
+                      onChange={(v) => update((d) => void (d.shots.find((x) => x.id === shot.id)!.screenSec = v))}
+                    />
+                    <span className="note">s ou mm:ss</span>
+                  </label>
                 </div>
                 <div className="row tight">
                   <button onClick={() => idx > 0 && setCurrent(list[idx - 1].shot.id)} disabled={idx <= 0} aria-label="Plan précédent">
