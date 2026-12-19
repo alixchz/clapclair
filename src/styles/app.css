@@ -656,7 +656,7 @@ body.resizing {
   min-height: 0;
 }
 .split.with-panel {
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 30%);
+  grid-template-columns: minmax(0, 1fr) 8px var(--wr, 420px);
 }
 .main-pane {
   display: flex;
@@ -784,7 +784,6 @@ select.cell-input {
 
 /* ---------- Side panel ---------- */
 .side-panel {
-  border-left: 1px solid var(--line);
   background: var(--surface);
 }
 .panel-head {
@@ -835,11 +834,10 @@ ul.plain {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(320px, 42%) minmax(0, 1fr);
+  grid-template-columns: var(--wl, 520px) 8px minmax(0, 1fr);
   border-top: 1px solid var(--line);
 }
 .pool {
-  border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
 }
@@ -1101,11 +1099,7 @@ ul.plain {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(230px, 290px) minmax(0, 1fr) minmax(280px, 370px);
-}
-.shoot-list,
-.shoot-main {
-  border-right: 1px solid var(--line);
+  grid-template-columns: var(--wl, 280px) 8px minmax(0, 1fr) 8px var(--wr, 340px);
 }
 .shoot-list select {
   width: 100%;
@@ -1140,7 +1134,7 @@ ul.plain {
 }
 .shot-view {
   padding: 16px 20px 40px;
-  max-width: 860px;
+  max-width: 1100px;
 }
 .sh-head {
   display: flex;
@@ -1580,9 +1574,10 @@ kbd {
 /* ---------- Narrow screens (phone) ---------- */
 @media (max-width: 1100px) {
   .shoot-body {
-    grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
+    grid-template-columns: var(--wl, 250px) 8px minmax(0, 1fr);
   }
-  .shoot-journal {
+  .shoot-journal,
+  .shoot-body > .gutter:nth-of-type(2) {
     display: none;
   }
   .hide-narrow {
@@ -1616,11 +1611,17 @@ kbd {
   .split.with-panel {
     grid-template-columns: minmax(0, 1fr);
   }
+  .split.with-panel > .gutter {
+    display: none;
+  }
   .split.with-panel .main-pane {
     display: none;
   }
   .planning-body {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .planning-body > .gutter {
+    display: none;
   }
   .planning[data-pane='pool'] .days,
   .planning[data-pane='days'] .pool {
@@ -1628,6 +1629,9 @@ kbd {
   }
   .shoot-body {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .gutter {
+    display: none;
   }
   .shoot-list,
   .shoot-main,
@@ -2043,4 +2047,25 @@ kbd {
 .grid2 .fld > input,
 .grid2 .fld > select {
   width: 100%;
+}
+
+/* ---------- Pane dividers ---------- */
+.gutter {
+  cursor: col-resize;
+  background: var(--line);
+  background-clip: content-box;
+  padding: 0 3.5px;
+  touch-action: none;
+  min-height: 0;
+}
+.gutter:hover,
+.gutter.drag,
+.gutter:focus-visible {
+  background-color: var(--accent);
+  padding: 0 2.5px;
+  outline: none;
+}
+.device-n.stamp {
+  font-size: 22px;
+  white-space: nowrap;
 }

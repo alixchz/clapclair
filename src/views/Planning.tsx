@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState, type DragEvent } from 'react';
-import { DraftInput, Empty, useConfirm, useMultiSelect } from '../components/ui';
+import { DraftInput, Empty, Gutter, useColumnWidths, useConfirm, useMultiSelect } from '../components/ui';
 import { valueText } from '../model/exports';
 import { addBlock, addDay, moveItem, removeItem, scheduleShots, unschedule } from '../model/ops';
 import { compareLabels, dayTiming, dayTitle, fmtDuration, fmtMin, shotMinutes, STATUS_LABEL, unscheduledShots } from '../model/schedule';
@@ -32,6 +32,7 @@ export function Planning() {
   const update = useStore((s) => s.update);
   const [pane, setPane] = useState<'pool' | 'days'>('pool');
   const timed = p.settings.planningMode === 'timed';
+  const panes = useColumnWidths('layout:planning', { pool: 520 });
   return (
     <div className="planning" data-pane={pane}>
       <div className="toolbar">
@@ -66,8 +67,9 @@ export function Planning() {
         </div>
         <button onClick={() => update((d) => void addDay(d))}>Ajouter un jour</button>
       </div>
-      <div className="planning-body">
+      <div className="planning-body" style={{ ['--wl' as string]: panes.widths.pool + 'px' }}>
         <Pool />
+        <Gutter side="left" label="Largeur des plans à placer" width={panes.widths.pool} onResize={(w) => panes.set('pool', w)} onReset={() => panes.reset('pool')} keepMain={360} />
         <Days />
       </div>
     </div>

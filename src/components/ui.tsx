@@ -262,7 +262,8 @@ export function useColumnWidths(key: string, defaults: Record<string, number>) {
       }),
     [storeKey],
   );
-  return { widths, set };
+  const reset = useCallback((col: string) => set(col, defaults[col]), [set, defaults]);
+  return { widths, set, reset };
 }
 
 export function ResizableTh({
@@ -340,4 +341,89 @@ export function useKey(handler: (e: KeyboardEvent) => void, active = true) {
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
   }, [active]);
+}
+
+/* ---------- Resizable panes ---------- */
+
+/**
+ * Vertical divider between two panes. `side` says which pane it resizes:
+ * the one on its left or on its right. Drag, arrow keys, double-click to reset.
+ */
+export function Gutter({
+  width,
+  onResize,
+  onReset,
+  side,
+  label,
+  min = 180,
+  keepMain = 320,
+}: {
+  width: number;
+  onResize: (w: number) => void;
+  onReset: () => void;
+  side: 'left' | 'right';
+  label: string;
+  min?: number;
+  /** Space always left to the other panes. */
+  keepMain?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x: number; w: number; max: number } | null>(null);
+  const clamp = (w: number, max: number) => Math.round(Math.max(min, Math.min(max, w)));
+  const maxNow = () => {
+    const parent = ref.current?.parentElement;
+    // Leave room for the other panes: at least keepMain px for the main one.
+    return parent ? Math.max(min, parent.clientWidth - keepMain - otherWidth(parent, ref.current!)) : 900;
+  };
+  return (
+    <div
+      ref={ref}
+      className="gutter"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={width}
+      tabIndex={0}
+      title="Glisser pour redimensionner, double-clic pour revenir à la largeur par défaut"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        ref.current!.setPointerCapture(e.pointerId);
+        start.current = { x: e.clientX, w: width, max: maxNow() };
+        ref.current!.classList.add('drag');
+        document.body.classList.add('resizing');
+      }}
+      onPointerMove={(e) => {
+        const s = start.current;
+        if (!s) return;
+        const dx = e.clientX - s.x;
+        onResize(clamp(s.w + (side === 'left' ? dx : -dx), s.max));
+      }}
+      onPointerUp={() => {
+        start.current = null;
+        ref.current?.classList.remove('drag');
+        document.body.classList.remove('resizing');
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+        ref.current?.classList.remove('drag');
+        document.body.classList.remove('resizing');
+      }}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const step = (e.key === 'ArrowRight' ? 20 : -20) * (side === 'left' ? 1 : -1);
+        onResize(clamp(width + step, maxNow()));
+      }}
+    />
+  );
+}
+
+/** Width taken by the panes other than the main one and the one being resized. */
+function otherWidth(parent: HTMLElement, gutter: HTMLElement): number {
+  const cols = getComputedStyle(parent).gridTemplateColumns.split(' ').map(parseFloat);
+  const i = [...parent.children].indexOf(gutter);
+  // Columns: pane, gutter, pane, gutter, pane... Sum all gutters and every pane
+  // except the two neighbours of this gutter (one of them is the main pane).
+  return cols.reduce((a, w, j) => (j === i - 1 || j === i + 1 ? a : a + (Number.isFinite(w) ? w : 0)), 0);
 }

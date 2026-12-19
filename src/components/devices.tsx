@@ -1,11 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { makeDevice } from '../model/factory';
-import { fileName } from '../model/numbering';
+import { fileName, formatTimestamp, timestampFormatIssues, timestampName } from '../model/numbering';
 import { addDeviceEvent, deleteDevice, insertBefore } from '../model/ops';
 import type { Device } from '../model/types';
 import { useDerived } from '../store/derived';
 import { useStore } from '../store/store';
 import { Modal } from './ui';
+
+/** Current time, refreshed every second while `active`. */
+function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+const fmtOffset = (s: number) => (s === 0 ? 'à l’heure' : `${s > 0 ? 'en avance' : 'en retard'} de ${Math.abs(s)} s`);
 
 /** Device cards with next file name and check status (shooting view header). */
 export function DeviceBar() {
@@ -13,10 +26,37 @@ export function DeviceBar() {
   const [check, setCheck] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [edit, setEdit] = useState<Device | 'new' | null>(null);
+  const [clock, setClock] = useState<string | null>(null);
+  const now = useNow(p.devices.some((d) => d.naming === 'timestamp'));
   return (
     <div className="devices" aria-label="Appareils">
       {p.devices.map((d) => {
         const nx = N.next[d.id];
+        const rolling = !!p.settings.rolling[d.id];
+        if (d.naming === 'timestamp')
+          return (
+            <div className={`device ${rolling ? '' : 'off'}`} key={d.id} data-testid={`device-${d.name}`}>
+              <div className="device-b">
+                <div className="device-h">
+                  <b>{d.name}</b>
+                  <span className="muted">carte {nx.card}</span>
+                </div>
+                <div className="device-n stamp" aria-label={`Prochain fichier ${d.name}`}>
+                  <small>maintenant</small>
+                  {timestampName(d, now)}
+                </div>
+                <div className="device-s">Horodaté, horloge {fmtOffset(d.clockOffset)}</div>
+                <div className="device-a">
+                  <button className="grow" onClick={() => setClock(d.id)}>
+                    Régler l’horloge
+                  </button>
+                  <button onClick={() => setMenu(d.id)} aria-label={`Actions ${d.name}`}>
+                    Plus
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
         const n = N.sinceCheck[d.id];
         const lc = N.lastCheck[d.id];
         let cls = '';
@@ -32,7 +72,6 @@ export function DeviceBar() {
           txt = `${n} prise${n > 1 ? 's' : ''} sans contrôle`;
           if (n >= 8) cls = 'warn';
         }
-        const rolling = !!p.settings.rolling[d.id];
         return (
           <div className={`device ${rolling ? '' : 'off'}`} key={d.id} data-testid={`device-${d.name}`}>
             <div className="device-b">
@@ -60,6 +99,7 @@ export function DeviceBar() {
       <button className="add-device" onClick={() => setEdit('new')}>
         Ajouter un appareil
       </button>
+      {clock && <ClockDialog deviceId={clock} onClose={() => setClock(null)} />}
       {check && <CheckDialog deviceId={check} onClose={() => setCheck(null)} />}
       {menu && (
         <DeviceMenu
@@ -248,23 +288,31 @@ function DeviceMenu({ deviceId, onClose, onEdit, onCheck }: { deviceId: string; 
           }}
         >
           <b>Fichier hors app</b>
-          <span className="note">Faux départ, test, son d’ambiance : avance le compteur sans prise.</span>
+          <span className="note">
+            {d.naming === 'timestamp' ? 'Faux départ, test, son d’ambiance : noté au journal à l’heure actuelle.' : 'Faux départ, test, son d’ambiance : avance le compteur sans prise.'}
+          </span>
         </button>
         <button
           onClick={() => {
-            if (N.sinceCheck[deviceId] > 0) return setConfirmFormat(true);
+            if (d.naming !== 'timestamp' && N.sinceCheck[deviceId] > 0) return setConfirmFormat(true);
             update((x) => void addDeviceEvent(x, 'format', deviceId));
             notify('Carte formatée');
             onClose();
           }}
         >
           <b>Formatage de la carte</b>
-          <span className="note">{d.fmt === 'reset' ? `La numérotation repart à ${fileName(d, d.reset)}` : 'La numérotation continue'} (réglable dans Modifier).</span>
+          <span className="note">
+            {d.naming === 'timestamp'
+              ? 'Noté au journal ; les noms horodatés ne changent pas.'
+              : `${d.fmt === 'reset' ? `La numérotation repart à ${fileName(d, d.reset)}` : 'La numérotation continue'} (réglable dans Modifier).`}
+          </span>
         </button>
-        <button onClick={() => setSetOpen(true)}>
-          <b>Recaler le compteur</b>
-          <span className="note">Fixe le prochain numéro de fichier.</span>
-        </button>
+        {d.naming !== 'timestamp' && (
+          <button onClick={() => setSetOpen(true)}>
+            <b>Recaler le compteur</b>
+            <span className="note">Fixe le prochain numéro de fichier.</span>
+          </button>
+        )}
         <button onClick={() => onEdit(d)}>
           <b>Modifier l’appareil</b>
           <span className="note">Nom, format des noms de fichier, comportement au formatage.</span>
@@ -321,39 +369,117 @@ export function DeviceEditor({ device, onClose }: { device: Device | null; onClo
           <input autoFocus value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
         </label>
         <label className="fld">
-          Préfixe du fichier
-          <input value={d.prefix} onChange={(e) => setD({ ...d, prefix: e.target.value })} />
+          Nom des fichiers
+          <select aria-label="Nom des fichiers" value={d.naming} onChange={(e) => setD({ ...d, naming: e.target.value as Device['naming'] })}>
+            <option value="counter">numéro qui s’incrémente</option>
+            <option value="timestamp">date et heure de début de la prise</option>
+          </select>
         </label>
         <label className="fld">
-          Chiffres
-          <input type="number" min={0} max={8} value={d.digits} onChange={num('digits')} />
+          Préfixe du fichier
+          <input value={d.prefix} onChange={(e) => setD({ ...d, prefix: e.target.value })} />
         </label>
         <label className="fld">
           Extension
           <input value={d.ext} onChange={(e) => setD({ ...d, ext: e.target.value })} />
         </label>
-        <label className="fld">
-          Premier fichier de la session
-          <input type="number" value={d.start} onChange={num('start')} />
-        </label>
-        <label className="fld">
-          Au formatage
-          <select value={d.fmt} onChange={(e) => setD({ ...d, fmt: e.target.value as Device['fmt'] })}>
-            <option value="reset">repart à…</option>
-            <option value="continue">continue</option>
-          </select>
-        </label>
-        {d.fmt === 'reset' && (
-          <label className="fld">
-            Numéro après formatage
-            <input type="number" value={d.reset} onChange={num('reset')} />
-          </label>
+        {d.naming === 'timestamp' ? (
+          <>
+            <label className="fld">
+              Format de la date
+              <input aria-label="Format de la date" value={d.tsFormat} onChange={(e) => setD({ ...d, tsFormat: e.target.value })} />
+            </label>
+            <label className="fld">
+              Avance de l’horloge de l’appareil (s)
+              <input type="number" aria-label="Avance de l’horloge (s)" value={d.clockOffset} onChange={num('clockOffset')} />
+            </label>
+          </>
+        ) : (
+          <>
+            <label className="fld">
+              Chiffres
+              <input type="number" min={0} max={8} value={d.digits} onChange={num('digits')} />
+            </label>
+            <label className="fld">
+              Premier fichier de la session
+              <input type="number" value={d.start} onChange={num('start')} />
+            </label>
+            <label className="fld">
+              Au formatage
+              <select value={d.fmt} onChange={(e) => setD({ ...d, fmt: e.target.value as Device['fmt'] })}>
+                <option value="reset">repart à…</option>
+                <option value="continue">continue</option>
+              </select>
+            </label>
+            {d.fmt === 'reset' && (
+              <label className="fld">
+                Numéro après formatage
+                <input type="number" value={d.reset} onChange={num('reset')} />
+              </label>
+            )}
+          </>
         )}
       </div>
+      {d.naming === 'timestamp' && (
+        <p className="note">
+          JJ jour, MM mois, AA ou AAAA année, HH heure, MM minutes (juste après HH), SS secondes ; le reste est recopié tel quel. Par exemple JJMMAA_HHMMSS, AAAA-MM-JJ_HH-mm-SS. L’heure utilisée est celle du clic sur « Lancer une prise », corrigée de l’avance de l’horloge.
+        </p>
+      )}
       <p>
-        Aperçu : <span className="file">{fileName(d, d.start)}</span>
+        Aperçu : <span className="file" data-testid="device-preview">{d.naming === 'timestamp' ? timestampName(d, Date.now()) : fileName(d, d.start)}</span>
       </p>
-      {used && <p className="note">Changer le premier fichier renumérote toute la session. En cours de tournage, utilise plutôt « Recaler le compteur ».</p>}
+      {d.naming === 'timestamp' &&
+        timestampFormatIssues(d.tsFormat).map((m) => (
+          <p key={m} className="notice">
+            Attention : {m}.
+          </p>
+        ))}
+      {used && d.naming === 'counter' && <p className="note">Changer le premier fichier renumérote toute la session. En cours de tournage, utilise plutôt « Recaler le compteur ».</p>}
+      {used && device && device.naming !== d.naming && <p className="notice">Les noms de toutes les prises déjà notées pour cet appareil vont changer.</p>}
+    </Modal>
+  );
+}
+
+/** Align a timestamp device's clock: the user reads the time on the device. */
+function ClockDialog({ deviceId, onClose }: { deviceId: string; onClose: () => void }) {
+  const { p } = useDerived();
+  const update = useStore((s) => s.update);
+  const notify = useStore((s) => s.notify);
+  const d = p.devices.find((x) => x.id === deviceId)!;
+  const [t, setT] = useState(() => formatTimestamp('HH:mm:SS', new Date(Date.now() + d.clockOffset * 1000)));
+  const takes = p.events.filter((e) => e.k === 'take' && e.devices.includes(deviceId)).length;
+  const submit = () => {
+    const m = /^(\d{1,2})[:h ]?(\d{2})[: ]?(\d{2})$/.exec(t.trim());
+    if (!m) return notify('Écris l’heure de l’appareil, par exemple 10:32:05');
+    const now = new Date();
+    const dev = new Date(now);
+    dev.setHours(Number(m[1]), Number(m[2]), Number(m[3]), now.getMilliseconds());
+    let off = Math.round((dev.getTime() - now.getTime()) / 1000);
+    // Closest interpretation across midnight.
+    if (off > 43200) off -= 86400;
+    if (off < -43200) off += 86400;
+    update((x) => void (x.devices.find((y) => y.id === deviceId)!.clockOffset = off));
+    notify(`${d.name} : horloge ${fmtOffset(off)}`);
+    onClose();
+  };
+  return (
+    <Modal
+      title={`Horloge de ${d.name}`}
+      onClose={onClose}
+      actions={
+        <>
+          <button onClick={onClose}>Annuler</button>
+          <button className="primary" onClick={submit}>
+            Valider
+          </button>
+        </>
+      }
+    >
+      <p>Heure affichée sur l’appareil, à la seconde près :</p>
+      <input className="big" autoFocus aria-label="Heure de l’appareil" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      <p className="note">
+        L’écart avec l’heure de cet ordinateur corrige les noms de fichiers{takes ? `, y compris ceux des ${takes} prises déjà notées` : ''}. Actuellement : horloge {fmtOffset(d.clockOffset)}.
+      </p>
     </Modal>
   );
 }

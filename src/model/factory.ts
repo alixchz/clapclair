@@ -19,7 +19,7 @@ export function uid(): string {
 }
 
 export function makeDevice(name: string, over: Partial<Device> = {}): Device {
-  return { id: uid(), name, prefix: 'C', digits: 4, ext: '.MP4', start: 1, fmt: 'reset', reset: 1, ...over };
+  return { id: uid(), name, prefix: 'C', digits: 4, ext: '.MP4', start: 1, fmt: 'reset', reset: 1, naming: 'counter', tsFormat: 'JJMMAA_HHMMSS', clockOffset: 0, ...over };
 }
 
 export function makeShot(label: string, over: Partial<Shot> = {}): Shot {
@@ -115,7 +115,7 @@ export function migrate(raw: unknown): Project {
     props: p.props ?? [],
     crew: p.crew ?? [],
     days: p.days?.length ? p.days : base.days,
-    devices: p.devices?.length ? p.devices : base.devices,
+    devices: p.devices?.length ? p.devices.map((d) => makeDevice(d.name, d)) : base.devices,
     tags: p.tags ?? base.tags,
     settings: { ...base.settings, ...(p.settings ?? {}) },
   } as Project;

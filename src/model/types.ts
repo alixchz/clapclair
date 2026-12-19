@@ -153,6 +153,12 @@ export interface Device {
   /** What happens to numbering when the card is formatted. */
   fmt: 'reset' | 'continue';
   reset: number;
+  /** File names: an incrementing number, or the date and time the take starts. */
+  naming: 'counter' | 'timestamp';
+  /** For timestamp naming, e.g. "JJMMAA_HHMMSS" (see formatTimestamp). */
+  tsFormat: string;
+  /** Device clock minus real time, in seconds (the device runs fast if > 0). */
+  clockOffset: number;
 }
 
 export type Rating = 'ng' | 'ok' | 'tb';

@@ -83,3 +83,43 @@ describe('file numbering', () => {
     expect(computeNumbering(p).files[t.id][cam].name).toBe('C1777.MP4');
   });
 });
+
+describe('timestamp file names', () => {
+  it('formats French and English tokens, MM after HH being minutes', async () => {
+    const { formatTimestamp, timestampFormatIssues } = await import('../../src/model/numbering');
+    const d = new Date(2026, 11, 19, 9, 5, 7); // local time
+    expect(formatTimestamp('JJMMAA_HHMMSS', d)).toBe('191226_090507');
+    expect(formatTimestamp('AAAA-MM-JJ_HH-mm-SS', d)).toBe('2026-12-19_09-05-07');
+    expect(formatTimestamp('HHMMSS_DDMMYY', d)).toBe('090507_191226');
+    expect(formatTimestamp('YYYYMMDD', d)).toBe('20261219');
+    expect(timestampFormatIssues('JJMMAA_HHMM')).toHaveLength(1);
+    expect(timestampFormatIssues('HHMMSS')).toHaveLength(1);
+    expect(timestampFormatIssues('JJMMAA_HHMMSS')).toEqual([]);
+  });
+
+  it('names each take from its start time and the device clock offset', () => {
+    const p = setup();
+    const zoom = makeDevice('Zoom', { naming: 'timestamp', prefix: 'ZOOM_', ext: '.WAV', tsFormat: 'JJMMAA_HHMMSS' });
+    p.devices.push(zoom);
+    p.settings.rolling[zoom.id] = true;
+    const t0 = new Date(2026, 11, 19, 10, 30, 0).getTime();
+    const a = launchTake(p, [p.shots[0].id], t0)!;
+    const b = launchTake(p, [p.shots[0].id], t0 + 95_000)!;
+    let N = computeNumbering(p);
+    expect(N.files[a.id][zoom.id].name).toBe('ZOOM_191226_103000.WAV');
+    expect(N.files[b.id][zoom.id].name).toBe('ZOOM_191226_103135.WAV');
+    // The counter camera is unaffected.
+    expect(N.files[b.id][p.devices[0].id].name).toBe('C0002.MP4');
+    zoom.clockOffset = -4; // recorder 4 s late
+    N = computeNumbering(p);
+    expect(N.files[a.id][zoom.id].name).toBe('ZOOM_191226_102956.WAV');
+  });
+
+  it('old devices load as counter devices', async () => {
+    const { migrate } = await import('../../src/model/factory');
+    const p = setup() as unknown as { devices: Record<string, unknown>[] };
+    delete p.devices[0].naming;
+    delete p.devices[0].tsFormat;
+    expect(migrate(p).devices[0]).toMatchObject({ naming: 'counter', tsFormat: 'JJMMAA_HHMMSS', clockOffset: 0 });
+  });
+});

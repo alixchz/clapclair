@@ -44,6 +44,63 @@ export function fileName(d: Pick<Device, 'prefix' | 'digits' | 'ext'>, n: number
   return d.prefix + String(n).padStart(digits, '0') + d.ext;
 }
 
+const TS_TOKENS = /AAAA|YYYY|AA|YY|JJ|DD|HH|MM|mm|SS|ss/g;
+
+/**
+ * Format a date with French (or English) tokens, in local time:
+ * JJ/DD day, MM month, AA/YY or AAAA/YYYY year, HH hour, SS seconds.
+ * MM means minutes when it comes right after HH (as in HHMMSS), month
+ * otherwise; "mm" is always minutes. Other characters are kept as is.
+ */
+export function formatTimestamp(fmt: string, date: Date): string {
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  let prev = '';
+  return fmt.replace(TS_TOKENS, (tok) => {
+    let out: string;
+    switch (tok) {
+      case 'AAAA':
+      case 'YYYY':
+        out = String(date.getFullYear());
+        break;
+      case 'AA':
+      case 'YY':
+        out = p2(date.getFullYear() % 100);
+        break;
+      case 'JJ':
+      case 'DD':
+        out = p2(date.getDate());
+        break;
+      case 'HH':
+        out = p2(date.getHours());
+        break;
+      case 'MM':
+        out = prev === 'HH' ? p2(date.getMinutes()) : p2(date.getMonth() + 1);
+        break;
+      case 'mm':
+        out = p2(date.getMinutes());
+        break;
+      default:
+        out = p2(date.getSeconds());
+    }
+    prev = tok;
+    return out;
+  });
+}
+
+/** Problems worth a warning in the device editor. */
+export function timestampFormatIssues(fmt: string): string[] {
+  const toks = fmt.match(TS_TOKENS) ?? [];
+  const issues: string[] = [];
+  if (!toks.some((t) => t === 'SS' || t === 'ss')) issues.push('sans les secondes, deux prises de la même minute auront le même nom');
+  if (!toks.some((t) => t === 'JJ' || t === 'DD')) issues.push('sans le jour, deux journées de tournage peuvent donner le même nom');
+  return issues;
+}
+
+/** File name of a take recorded by a timestamp-named device. */
+export function timestampName(d: Pick<Device, 'prefix' | 'ext' | 'tsFormat' | 'clockOffset'>, t: number): string {
+  return d.prefix + formatTimestamp(d.tsFormat || 'JJMMAA_HHMMSS', new Date(t + (Number(d.clockOffset) || 0) * 1000)) + d.ext;
+}
+
 export function computeNumbering(p: Pick<Project, 'devices' | 'events'>): Numbering {
   const N: Numbering = {
     files: {},
@@ -59,17 +116,18 @@ export function computeNumbering(p: Pick<Project, 'devices' | 'events'>): Number
   for (const d of p.devices) {
     let ctr = Number(d.start) || 0;
     let card = 1;
-    const put = (evId: string) => {
-      (N.files[evId] ??= {})[d.id] = { num: ctr, card, name: fileName(d, ctr) };
+    const stamped = d.naming === 'timestamp';
+    const put = (evId: string, t: number) => {
+      (N.files[evId] ??= {})[d.id] = { num: ctr, card, name: stamped ? timestampName(d, t) : fileName(d, ctr) };
       ctr++;
     };
     for (const ev of p.events) {
       if (ev.k === 'take') {
-        if (ev.devices.includes(d.id)) put(ev.id);
+        if (ev.devices.includes(d.id)) put(ev.id, ev.t);
         continue;
       }
       if (ev.device !== d.id) continue;
-      if (ev.k === 'extra') put(ev.id);
+      if (ev.k === 'extra') put(ev.id, ev.t);
       else if (ev.k === 'format') {
         card++;
         if (d.fmt === 'reset') ctr = Number(d.reset) || 0;

@@ -100,8 +100,8 @@ export function Settings() {
         <ul className="plain dev-list">
           {p.devices.map((d) => (
             <li key={d.id}>
-              <b>{d.name}</b> <span className="file">{fileName(d, d.start)}</span>
-              <span className="muted"> {d.fmt === 'reset' ? `repart à ${d.reset} au formatage` : 'continue au formatage'}</span>
+              <b>{d.name}</b> <span className="file">{d.naming === 'timestamp' ? d.prefix + d.tsFormat + d.ext : fileName(d, d.start)}</span>
+              <span className="muted"> {d.naming === 'timestamp' ? 'horodaté au début de la prise' : d.fmt === 'reset' ? `repart à ${d.reset} au formatage` : 'continue au formatage'}</span>
               <button className="small" onClick={() => setDev(d)}>
                 Modifier
               </button>

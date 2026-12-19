@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { DeviceBar } from '../components/devices';
 import { Journal, TakeEditor, TakeLine } from '../components/takes';
-import { Empty, Modal, useKey } from '../components/ui';
+import { Empty, Gutter, Modal, useColumnWidths, useKey } from '../components/ui';
 import { valueText } from '../model/exports';
 import { launchTake } from '../model/ops';
+import { timestampName } from '../model/numbering';
 import { PROP_STATUS_LABEL } from '../model/props';
 import { dayTiming, dayTitle, fmtMin, STATUS_LABEL } from '../model/schedule';
 import type { Rating } from '../model/types';
@@ -21,6 +22,8 @@ export function Shooting() {
   const [pane, setPane] = useState<'list' | 'shot' | 'journal'>('shot');
   const [openTake, setOpenTake] = useState<string | null>(null);
   const timed = p.settings.planningMode === 'timed';
+  // Pane widths are a preference of this device, shared by all shoots.
+  const panes = useColumnWidths('layout:shooting', { list: 280, journal: 340 });
 
   // Day followed: the saved one, else the first day that still has shots to do.
   const dayId = useMemo(() => {
@@ -51,10 +54,11 @@ export function Shooting() {
     if (!shot) return notify('Choisis d’abord un plan');
     if (!p.devices.some((d) => p.settings.rolling[d.id])) return notify('Aucun appareil ne tourne : active-en un');
     // File names are those announced on the device cards right now.
-    const names = p.devices.filter((d) => p.settings.rolling[d.id]).map((d) => N.next[d.id].name);
+    const t = Date.now();
+    const names = p.devices.filter((d) => p.settings.rolling[d.id]).map((d) => (d.naming === 'timestamp' ? timestampName(d, t) : N.next[d.id].name));
     update((d) => {
       d.settings.currentShotId = shot.id;
-      launchTake(d, [shot.id]);
+      launchTake(d, [shot.id], t);
     });
     notify(`Prise ${takeIds.length + 1} : ${names.join(', ')}`);
   };
@@ -116,7 +120,7 @@ export function Shooting() {
           Journal
         </button>
       </div>
-      <div className="shoot-body">
+      <div className="shoot-body" style={{ ['--wl' as string]: panes.widths.list + 'px', ['--wr' as string]: panes.widths.journal + 'px' }}>
         <section className="pane shoot-list" aria-label="Plans à tourner">
           <div className="pane-head">
             <select aria-label="Journée suivie" value={dayId} onChange={(e) => update((d) => void ((d.settings.currentDayId = e.target.value), (d.settings.currentShotId = null)), { undo: false })}>
@@ -158,6 +162,7 @@ export function Shooting() {
             })}
           </ol>
         </section>
+        <Gutter side="left" label="Largeur de la liste des plans" width={panes.widths.list} onResize={(w) => panes.set('list', w)} onReset={() => panes.reset('list')} />
 
         <section className="pane shoot-main" aria-label="Plan en cours">
           {!shot ? (
@@ -283,6 +288,7 @@ export function Shooting() {
             </div>
           )}
         </section>
+        <Gutter side="right" label="Largeur du journal" width={panes.widths.journal} onResize={(w) => panes.set('journal', w)} onReset={() => panes.reset('journal')} />
 
         <section className="pane shoot-journal" aria-label="Journal des prises">
           <div className="pane-head">

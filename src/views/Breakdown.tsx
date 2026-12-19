@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { DurationInput, ScenesDialog, ShiftBadge } from '../components/scenes';
-import { Empty, ResizableTh, useColumnWidths, useConfirm, useMultiSelect, RatingBadge, Modal } from '../components/ui';
+import { Empty, Gutter, ResizableTh, useColumnWidths, useConfirm, useMultiSelect, RatingBadge, Modal } from '../components/ui';
 import { fmtSec, orderedScenes, sceneStats, sceneTitle } from '../model/cast';
 import { makeScene, makeShot } from '../model/factory';
 import { valueText } from '../model/exports';
@@ -25,6 +25,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
   const [scenesOpen, setScenesOpen] = useState<string | true | null>(null);
   const [byScene, setByScene] = useState(true);
   const { ask, node } = useConfirm();
+  const panes = useColumnWidths('layout:breakdown', { panel: 420 });
   const stats = useMemo(() => sceneStats(p, status), [p, status]);
   const hasScenes = p.scenes.length > 0;
 
@@ -88,7 +89,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
   };
 
   return (
-    <div className={open ? 'split with-panel' : 'split'}>
+    <div className={open ? 'split with-panel' : 'split'} style={{ ['--wr' as string]: panes.widths.panel + 'px' }}>
       <section className="pane main-pane">
         <div className="toolbar">
           <input type="search" className="search" placeholder="Chercher un plan, un personnage, une réplique" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher" />
@@ -309,7 +310,12 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
           {!visible.length && <p className="muted pad">Aucun plan ne correspond.</p>}
         </div>
       </section>
-      {open && p.shots.some((s) => s.id === open) && <ShotPanel shotId={open} onClose={() => setOpen(null)} onOpen={setOpen} />}
+      {open && p.shots.some((s) => s.id === open) && (
+        <>
+          <Gutter side="right" label="Largeur de la fiche du plan" width={panes.widths.panel} onResize={(w) => panes.set('panel', w)} onReset={() => panes.reset('panel')} min={300} keepMain={360} />
+          <ShotPanel shotId={open} onClose={() => setOpen(null)} onOpen={setOpen} />
+        </>
+      )}
       {cols && (
         <Modal title="Colonnes affichées" onClose={() => setCols(false)} actions={<button onClick={() => setCols(false)}>Fermer</button>}>
           <p className="note">Les propriétés masquées restent visibles et modifiables dans la fiche du plan. Glisse le bord d’un en-tête pour changer la largeur d’une colonne.</p>
