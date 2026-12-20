@@ -18,7 +18,7 @@ export function FileList({ take }: { take: TakeEvent }) {
   return (
     <span className="files">
       {devs.map((d) => (
-        <span key={d.id} className="file" title={`${d.name} : ${st[d.id] === 'ok' ? 'vérifié' : st[d.id] === 'bad' ? 'incertain (écart au contrôle)' : 'pas encore contrôlé'}`}>
+        <span key={d.id} className="file" title={`${d.name} : ${st[d.id] === 'ok' ? 'vérifié' : st[d.id] === 'bad' ? 'incertain (écart au recalage)' : 'pas encore vérifié'}`}>
           <span className={`dot ${st[d.id] ?? ''}`} />
           {f[d.id].name}
         </span>
@@ -183,7 +183,7 @@ export function Journal() {
   const { p, N, shots } = useDerived();
   const [open, setOpen] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
-  if (!p.events.length) return <p className="muted pad">Chaque prise, formatage et contrôle apparaîtra ici, la plus récente en haut.</p>;
+  if (!p.events.length) return <p className="muted pad">Chaque prise, formatage et recalage apparaîtra ici, la plus récente en haut.</p>;
   const name = (id: string) => p.devices.find((d) => d.id === id)?.name ?? '?';
   return (
     <ol className="journal" aria-label="Journal">
@@ -208,13 +208,13 @@ export function Journal() {
         }
         let txt = '';
         let bad = false;
-        if (ev.k === 'extra') txt = `Fichier hors app, ${name(ev.device)} : ${N.files[ev.id]?.[ev.device]?.name ?? ''}`;
+        if (ev.k === 'extra') txt = `Prise vide, ${name(ev.device)} : ${N.files[ev.id]?.[ev.device]?.name ?? ''}`;
         else if (ev.k === 'format') txt = `Carte formatée, ${name(ev.device)} : carte ${N.after[ev.id]?.card}, prochain ${N.after[ev.id]?.next}`;
         else if (ev.k === 'set') txt = `Recalage, ${name(ev.device)} : prochain ${N.after[ev.id]?.next}`;
         else {
           const r = N.checks[ev.id];
           bad = !r.ok;
-          txt = r.ok ? `Contrôle ${name(ev.device)} : ${r.name}, conforme` : `Contrôle ${name(ev.device)} : appareil ${r.value}, attendu ${r.expected} (${r.value > r.expected ? '+' : ''}${r.value - r.expected})`;
+          txt = r.ok ? `Recalage ${name(ev.device)} : n° ${r.value}, conforme` : `Recalage ${name(ev.device)} : appareil ${r.value}, attendu ${r.expected} (${r.value > r.expected ? '+' : ''}${r.value - r.expected})`;
         }
         return (
           <li key={ev.id} className={`ev sys ${bad ? 'bad' : ''}`}>
@@ -286,7 +286,7 @@ function EventMenu({ eventId, onClose, onOpenTake }: { eventId: string; onClose:
               onClose();
             }}
           >
-            <b>Fichier hors app, {d.name}</b>
+            <b>Prise vide, {d.name}</b>
             <span className="note">Faux départ ou test oublié avant cet événement.</span>
           </button>
         ))}

@@ -63,7 +63,7 @@ export function ProjectShell({ view }: { view: ViewId }) {
       </header>
       <main className="view">
         {view === 'decoupage' && <Breakdown onImport={() => setImporting(true)} />}
-        {view === 'frise' && <TimelineView />}
+        {view === 'timeline' && <TimelineView />}
         {view === 'planning' && <Planning />}
         {view === 'personnages' && <CastView />}
         {view === 'accessoires' && <PropsView />}

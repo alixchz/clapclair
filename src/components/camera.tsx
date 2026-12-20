@@ -1,0 +1,31 @@
+import { navigate } from '../lib/router';
+import { useDerived } from '../store/derived';
+import { useStore } from '../store/store';
+
+/** Day selector value of the shooting view meaning "all shots, film order". */
+export const ALL_SHOTS = '__all__';
+
+/** Small button opening a shot in the shooting view, on the day it is planned. */
+export function CameraButton({ shotId, label }: { shotId: string; label: string }) {
+  const { p, dayOf } = useDerived();
+  const update = useStore((s) => s.update);
+  return (
+    <button
+      className="small camera-btn"
+      title="Ouvrir ce plan dans la vue Tournage"
+      aria-label={`Tourner le plan ${label}`}
+      onClick={() => {
+        update(
+          (d) => {
+            d.settings.currentShotId = shotId;
+            d.settings.currentDayId = dayOf.get(shotId) ?? ALL_SHOTS;
+          },
+          { undo: false },
+        );
+        navigate(p.id, 'tournage');
+      }}
+    >
+      🎥 Caméra
+    </button>
+  );
+}

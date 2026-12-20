@@ -24,7 +24,7 @@ test('planning switches panes on a phone', async ({ page }) => {
 
 test('timeline scrolls and selects on a phone', async ({ page }) => {
   await openDemo(page);
-  await goTo(page, 'Frise');
+  await goTo(page, 'Timeline');
   await page.getByRole('listitem', { name: /^Plan 4\.b,/ }).click();
   await expect(page.getByRole('region', { name: 'Plan 4.b sur la frise' })).toBeVisible();
 });

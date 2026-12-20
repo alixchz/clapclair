@@ -3,7 +3,7 @@ import { goTo, openDemo } from './helpers';
 
 test('timeline shows the film to scale and tracks what is shot', async ({ page }) => {
   await openDemo(page);
-  await goTo(page, 'Frise');
+  await goTo(page, 'Timeline');
   const shots = page.getByRole('list', { name: 'Plans du film' }).getByRole('listitem');
   await expect(shots).toHaveCount(6);
   await expect(page.getByText('Durée estimée 0:28')).toBeVisible();
@@ -32,7 +32,7 @@ test('timeline shows the film to scale and tracks what is shot', async ({ page }
   await expect(page.getByLabel('Durée du plan 2')).toHaveValue('1:00');
   await page.getByLabel('Durée du plan 3').fill('');
   await page.getByLabel('Durée du plan 3').press('Enter');
-  await goTo(page, 'Frise');
+  await goTo(page, 'Timeline');
   await expect(page.getByText('1 plan sans durée')).toBeVisible();
   await expect(page.getByRole('listitem', { name: /^Plan 3,/ })).toHaveClass(/est/);
 
@@ -53,9 +53,9 @@ test('screen duration can be edited from the shooting view', async ({ page }) =>
   await dur.press('Enter');
   await expect(page.locator('.journal > li')).toHaveCount(0);
   // Next shot: the field shows that shot's duration, not the previous one.
-  await page.getByRole('button', { name: 'Plan suivant', exact: true }).click();
+  await page.getByRole('button', { name: /^Plan 5,/ }).click();
   await expect(page.getByLabel('Durée à l’écran du plan 5')).toHaveValue('2');
-  await goTo(page, 'Frise');
+  await goTo(page, 'Timeline');
   await expect(page.getByText('Durée estimée 0:34')).toBeVisible();
   await goTo(page, 'Découpage');
   await expect(page.getByLabel('Durée du plan 1')).toHaveValue('12');

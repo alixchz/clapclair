@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CameraButton } from '../components/camera';
+import { KeyProps } from '../components/keyprops';
 import { DurationInput, SHIFT_LABEL } from '../components/scenes';
 import { Empty } from '../components/ui';
 import { fmtSec, orderedScenes, sceneTitle } from '../model/cast';
@@ -211,11 +213,13 @@ export function TimelineView() {
               Durée
  <DurationInput key={sel.shot.id} label="Durée du plan sélectionné" value={sel.shot.screenSec} onChange={(v) => update((d) => void (d.shots.find((x) => x.id === sel.shot.id)!.screenSec = v))} />
             </label>
+            <CameraButton shotId={sel.shot.id} label={sel.shot.label} />
             <label className="check">
               <input type="checkbox" checked={sel.shot.done} onChange={(e) => update((d) => void (d.shots.find((x) => x.id === sel.shot.id)!.done = e.target.checked))} /> Dans la boîte
             </label>
           </div>
           {desc && valueText(sel.shot.values[desc.id]) && <p>{valueText(sel.shot.values[desc.id])}</p>}
+          <KeyProps shot={sel.shot} labelled />
           {(cast.byShot.get(sel.shot.id)?.length ?? 0) > 0 && (
             <p className="muted small-txt">
               {cast.byShot

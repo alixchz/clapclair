@@ -16,18 +16,24 @@ test('groups by location, multi-selects and schedules with times', async ({ page
   await expect(day.locator('.day-item .when')).toHaveText(['08:00', '08:20', '08:30']);
   await expect(day).toContainText('3 plans, 35 min, fin vers 08:35');
 
-  // Reorder, add a break, change a duration.
-  await day.locator('.day-item').first().getByRole('button', { name: 'Descendre' }).click();
-  await expect(day.locator('.day-item .pl-n')).toHaveText(['2', '1', '5']);
+  // Reorder through the selection, add a break, change a duration.
+  await day.getByRole('checkbox', { name: 'Sélectionner le plan 1 au planning' }).click();
+  await page.getByLabel('Déplacer la sélection vers').selectOption({ label: 'Jour 1' });
+  await expect(day.locator('.day-item .pl-n')).toHaveText(['2', '5', '1']);
   await day.getByLabel('Ajouter un bloc').selectOption('Repas|60');
   await expect(day).toContainText('1 h35');
   await day.getByLabel('Temps de tournage du plan 5').fill('25');
   await day.getByLabel('Temps de tournage du plan 5').press('Enter');
   await expect(day).toContainText('fin vers 09:55');
 
-  // Simple order mode hides times.
-  await page.getByRole('button', { name: 'Ordre simple' }).click();
+  // Without shooting times (project setting), the planning keeps only the order.
+  await goTo(page, 'Réglages');
+  await page.getByRole('checkbox', { name: 'Horaires de tournage' }).uncheck();
+  await goTo(page, 'Planning');
   await expect(day.locator('.day-item .when').first()).toHaveText('1.');
+  await expect(day.getByLabel('Temps de tournage du plan 5')).toHaveCount(0);
+  await goTo(page, 'Découpage');
+  await expect(page.locator('table.grid').getByRole('columnheader', { name: 'Tournage' })).toHaveCount(0);
 });
 
 test('shift-click selects a range and drag & drop places shots', async ({ page }, info) => {

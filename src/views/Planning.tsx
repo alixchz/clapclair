@@ -1,7 +1,9 @@
 import { Fragment, useMemo, useState, type DragEvent } from 'react';
 import { DraftInput, Empty, Gutter, useColumnWidths, useConfirm, useMultiSelect } from '../components/ui';
 import { valueText } from '../model/exports';
-import { addBlock, addDay, moveItem, removeItem, scheduleShots, unschedule } from '../model/ops';
+import { addBlock, addDay, moveItem, moveItems, removeItem, scheduleShots, unschedule } from '../model/ops';
+import { KeyProps } from '../components/keyprops';
+import { createContext, useContext } from 'react';
 import { compareLabels, dayTiming, dayTitle, fmtDuration, fmtMin, shotMinutes, STATUS_LABEL, unscheduledShots } from '../model/schedule';
 import type { Project, ShootDay, Shot } from '../model/types';
 import { useDerived } from '../store/derived';
@@ -11,7 +13,10 @@ import { useStore } from '../store/store';
 import { BulkMinutes } from './Breakdown';
 
 const MIME = 'application/x-clapclair';
-type DragData = { kind: 'shots'; ids: string[] } | { kind: 'item'; id: string };
+type DragData = { kind: 'shots'; ids: string[] } | { kind: 'items'; ids: string[] };
+
+/** Selection of planned items, shared by all day cards (shift-click across days). */
+const DaySel = createContext<ReturnType<typeof useMultiSelect> | null>(null);
 
 const readDrag = (e: DragEvent): DragData | null => {
   try {
@@ -33,17 +38,12 @@ export function Planning() {
   const [pane, setPane] = useState<'pool' | 'days'>('pool');
   const timed = p.settings.planningMode === 'timed';
   const panes = useColumnWidths('layout:planning', { pool: 520 });
+  const itemIds = useMemo(() => p.days.flatMap((d) => d.items.map((i) => i.id)), [p.days]);
+  const daySel = useMultiSelect(itemIds);
   return (
+    <DaySel.Provider value={daySel}>
     <div className="planning" data-pane={pane}>
       <div className="toolbar">
-        <div className="seg" role="group" aria-label="Mode de planning">
-          <button className={!timed ? 'on' : ''} aria-pressed={!timed} onClick={() => update((d) => void (d.settings.planningMode = 'order'), { undo: false })}>
-            Ordre simple
-          </button>
-          <button className={timed ? 'on' : ''} aria-pressed={timed} onClick={() => update((d) => void (d.settings.planningMode = 'timed'), { undo: false })}>
-            Horaires
-          </button>
-        </div>
         {timed && (
           <label className="inline-fld">
             Temps par défaut d’un plan
@@ -73,6 +73,7 @@ export function Planning() {
         <Days />
       </div>
     </div>
+    </DaySel.Provider>
   );
 }
 
@@ -91,6 +92,7 @@ function Pool() {
   const [target, setTarget] = useState<string>('');
   const [bulkMin, setBulkMin] = useState(false);
   const [over, setOver] = useState(false);
+  const daySel = useContext(DaySel);
   const timed = p.settings.planningMode === 'timed';
 
   const pool = useMemo(() => {
@@ -163,7 +165,10 @@ function Pool() {
       onDrop={(e) => {
         setOver(false);
         const d = readDrag(e);
-        if (d?.kind === 'item') update((x) => removeItem(x, d.id));
+        if (d?.kind === 'items') {
+          update((x) => d.ids.forEach((id) => removeItem(x, id)));
+          daySel?.clear();
+        }
       }}
     >
       <div className="pane-head">
@@ -255,7 +260,8 @@ function Pool() {
               {g.shots.map((s) => (
                 <div
                   key={s.id}
-                  className={`pool-row ${ms.sel.has(s.id) ? 'sel' : ''}`}
+                  className={`pool-row st-${status.get(s.id)} ${ms.sel.has(s.id) ? 'sel' : ''}`}
+                  title={STATUS_LABEL[status.get(s.id)!]}
                   draggable
                   onDragStart={(e) => {
                     const ids = ms.sel.has(s.id) ? ms.ordered : [s.id];
@@ -271,12 +277,11 @@ function Pool() {
                   </span>
                   <span className="pl-m">
                     <span className="pl-t">
-                      {[
-                        groupBy !== '__scene' && s.sceneId ? 'sc. ' + (scenes.get(s.sceneId)?.label ?? '?') : '',
-                        groupBy !== loc?.id && groupBy !== '__loc' ? shotLocation(s, p) : '',
-                        ...p.fields.filter((f) => f.role === 'shotSize' || f.role === 'characters').map((f) => valueText(s.values[f.id]))]
+                      {[groupBy !== '__scene' && s.sceneId ? 'sc. ' + (scenes.get(s.sceneId)?.label ?? '?') : '', groupBy !== loc?.id && groupBy !== '__loc' ? shotLocation(s, p) : '']
                         .filter(Boolean)
-                        .join(' · ') || STATUS_LABEL[status.get(s.id)!]}
+                        .join(' · ')}
+                      {groupBy !== '__scene' && (s.sceneId || shotLocation(s, p)) ? ' · ' : ''}
+                      <KeyProps shot={s} />
                     </span>
                     {desc && <span className="pl-x">{valueText(s.values[desc.id])}</span>}
                   </span>
@@ -312,6 +317,7 @@ function Days() {
     );
   return (
     <section className="pane days" aria-label="Journées de tournage">
+      <DaySelectionBar />
       {p.days.map((d, i) => (
         <DayCard key={d.id} day={d} index={i} />
       ))}
@@ -319,8 +325,52 @@ function Days() {
   );
 }
 
+function DaySelectionBar() {
+  const { p } = useDerived();
+  const update = useStore((s) => s.update);
+  const sel = useContext(DaySel)!;
+  if (!sel.count) return <p className="note">Coche des éléments (Maj+clic pour une plage) pour les déplacer ensemble en les glissant.</p>;
+  return (
+    <div className="bulkbar day-bulk" aria-label="Éléments sélectionnés">
+      <b>
+        {sel.count} sélectionné{sel.count > 1 ? 's' : ''}
+      </b>
+      <span className="muted small-txt">glisse-en un pour tous les déplacer, ou :</span>
+      <select
+        aria-label="Déplacer la sélection vers"
+        value=""
+        onChange={(e) => {
+          const id = e.target.value;
+          if (!id) return;
+          update((x) => moveItems(x, sel.ordered, id, Infinity));
+          sel.clear();
+        }}
+      >
+        <option value="">Déplacer à la fin de…</option>
+        {p.days.map((d, i) => (
+          <option key={d.id} value={d.id}>
+            {dayTitle(d, i)}
+          </option>
+        ))}
+      </select>
+      <button
+        onClick={() => {
+          update((x) => sel.ordered.forEach((id) => removeItem(x, id)));
+          sel.clear();
+        }}
+      >
+        Retirer du planning
+      </button>
+      <button className="ghost" onClick={sel.clear}>
+        Désélectionner
+      </button>
+    </div>
+  );
+}
+
 function DayCard({ day, index }: { day: ShootDay; index: number }) {
   const { p, shots, status } = useDerived();
+  const sel = useContext(DaySel)!;
   const update = useStore((s) => s.update);
   const { ask, node } = useConfirm();
   const { desc } = useFieldHelpers(p);
@@ -337,7 +387,7 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
     const d = readDrag(e);
     if (!d) return;
     if (d.kind === 'shots') update((x) => scheduleShots(x, day.id, d.ids, at));
-    else update((x) => moveItem(x, d.id, day.id, at));
+    else update((x) => moveItems(x, d.ids, day.id, at));
   };
   const over = (e: DragEvent, at: number) => {
     if (!e.dataTransfer.types.includes(MIME)) return;
@@ -382,23 +432,38 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
           return (
             <li
               key={it.id}
-              className={`day-item ${it.kind} ${st ? 'st-' + st : ''} ${dropAt === i ? 'drop-before' : ''}`}
+              className={`day-item ${it.kind} ${st ? 'st-' + st : ''} ${dropAt === i ? 'drop-before' : ''} ${sel.sel.has(it.id) ? 'sel' : ''}`}
+              title={st ? STATUS_LABEL[st] : undefined}
               draggable
               onDragStart={(e) => {
-                e.dataTransfer.setData(MIME, JSON.stringify({ kind: 'item', id: it.id } satisfies DragData));
+                const ids = sel.sel.has(it.id) ? sel.ordered : [it.id];
+                e.dataTransfer.setData(MIME, JSON.stringify({ kind: 'items', ids } satisfies DragData));
                 e.dataTransfer.effectAllowed = 'move';
               }}
               onDragOver={(e) => over(e, i)}
               onDrop={(e) => onDrop(e, i)}
             >
+              <input
+                type="checkbox"
+                aria-label={it.kind === 'shot' ? `Sélectionner le plan ${s?.label} au planning` : `Sélectionner le bloc ${it.label}`}
+                checked={sel.sel.has(it.id)}
+                onChange={() => undefined}
+                onClick={(e) => sel.toggle(it.id, e.shiftKey)}
+              />
               <span className="grip" aria-hidden="true">
                 ⠿
               </span>
               <span className="when">{timed ? fmtMin(ti.start) : i + 1 + '.'}</span>
               {it.kind === 'shot' ? (
                 <>
-                  <span className="pl-n">{s?.label ?? '?'}</span>
-                  <span className="pl-x">{s && desc ? valueText(s.values[desc.id]) : ''}</span>
+                  <span className="pl-n">
+                    {s?.label ?? '?'}
+                    <ShiftBadge shift={s?.timeShift} />
+                  </span>
+                  <span className="pl-m">
+                    {s && <KeyProps shot={s} className="pl-t" />}
+                    <span className="pl-x">{s && desc ? valueText(s.values[desc.id]) : ''}</span>
+                  </span>
                   {timed && (
                     <DraftInput
                       className="w-num"
@@ -422,12 +487,6 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
                 </>
               )}
               <span className="item-acts">
-                <button className="icon" aria-label="Monter" disabled={i === 0} onClick={() => update((x) => moveItem(x, it.id, day.id, i - 1))}>
-                  ↑
-                </button>
-                <button className="icon" aria-label="Descendre" disabled={i === day.items.length - 1} onClick={() => update((x) => moveItem(x, it.id, day.id, i + 2))}>
-                  ↓
-                </button>
                 {p.days.length > 1 && (
                   <select
                     className="icon-select"

@@ -5,6 +5,7 @@ import { makeField } from '../model/factory';
 import { FIELD_ROLES, FIELD_TYPES, convertValue } from '../model/importer';
 import { fileName } from '../model/numbering';
 import { deleteField } from '../model/ops';
+import { keyFields, MAX_KEY_FIELDS } from '../model/keyfields';
 import { valueText } from '../model/exports';
 import type { Device, FieldDef, FieldRole, FieldType } from '../model/types';
 import { useProject, useStore } from '../store/store';
@@ -16,10 +17,35 @@ export function Settings() {
   const { ask, node } = useConfirm();
   const editField = (id: string, fn: (f: FieldDef) => void) => update((d) => fn(d.fields.find((f) => f.id === id)!));
 
+  const keys = keyFields(p);
+  const keyIds = new Set(keys.map((f) => f.id));
+  const toggleKey = (id: string, on: boolean) =>
+    update((d) => {
+      const cur = keyFields(d).map((f) => f.id);
+      d.settings.keyFieldIds = on ? [...cur.filter((x) => x !== id), id].slice(-MAX_KEY_FIELDS) : cur.filter((x) => x !== id);
+    });
+  const timed = p.settings.planningMode === 'timed';
   return (
     <div className="settings">
       <section className="card">
+        <h2>Tournage</h2>
+        <label className="check">
+          <input type="checkbox" checked={timed} onChange={(e) => update((d) => void (d.settings.planningMode = e.target.checked ? 'timed' : 'order'))} />
+          <b>Horaires de tournage</b>
+        </label>
+        <p className="note">
+          {timed
+            ? 'Chaque plan a un temps de tournage estimé ; le planning calcule l’heure de chaque plan et prévient quand une journée déborde.'
+            : 'Désactivé : les temps de tournage sont masqués partout. Le planning garde l’ordre des plans, sur une ou plusieurs journées.'}
+        </p>
+      </section>
+
+      <section className="card">
         <h2>Propriétés des plans</h2>
+        <p className="note">
+          Résumé : jusqu’à {MAX_KEY_FIELDS} propriétés (type de plan, valeur, mouvement de caméra…) affichées sur une ligne au Tournage, au Planning et sur la Timeline
+          {keys.length ? ` ; actuellement ${keys.map((f) => f.name).join(', ')}` : ''}.
+        </p>
         <p className="note">Le type règle la façon de saisir la valeur. Le rôle dit à ClapClair à quoi sert la propriété : l’action et la réplique s’affichent en grand au tournage, la liste d’accessoires alimente la vue Accessoires, le lieu sert à regrouper les plans au planning.</p>
         <div className="fields-list">
           {p.fields.map((f, i) => (
@@ -64,9 +90,14 @@ export function Settings() {
                   </option>
                 ))}
               </select>
-              <label className="check">
-                <input type="checkbox" checked={!f.hidden} onChange={(e) => editField(f.id, (x) => (x.hidden = !e.target.checked))} /> Visible
-              </label>
+              <span className="row tight">
+                <label className="check">
+                  <input type="checkbox" checked={!f.hidden} onChange={(e) => editField(f.id, (x) => (x.hidden = !e.target.checked))} /> Visible
+                </label>
+                <label className="check" title="Affichée en résumé du plan au Tournage, au Planning et sur la Timeline">
+                  <input type="checkbox" aria-label={`${f.name} dans le résumé du plan`} checked={keyIds.has(f.id)} onChange={(e) => toggleKey(f.id, e.target.checked)} /> Résumé
+                </label>
+              </span>
               <span className="row tight">
                 <button className="icon" aria-label="Monter" disabled={i === 0} onClick={() => update((d) => void d.fields.splice(i - 1, 0, d.fields.splice(i, 1)[0]))}>
                   ↑
@@ -122,11 +153,13 @@ export function Settings() {
           <span className="note">Une par ligne ; proposées sous chaque prise.</span>
           <DraftText rows={5} value={p.tags.join('\n')} onCommit={(v) => update((d) => void (d.tags = v.split('\n').map((x) => x.trim()).filter(Boolean)))} />
         </label>
+        {timed && (
         <label className="fld">
           <b>Temps de tournage par défaut</b>
           <span className="note">Minutes pour un plan sans estimation, au planning.</span>
           <DraftInput inputMode="numeric" value={String(p.settings.defaultShootMin)} onCommit={(v) => update((d) => void (d.settings.defaultShootMin = Math.max(1, Number(v) || 15)))} />
         </label>
+        )}
       </section>
       {dev && <DeviceEditor device={dev === 'new' ? null : dev} onClose={() => setDev(null)} />}
       {node}

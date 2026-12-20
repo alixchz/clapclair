@@ -189,6 +189,8 @@ export interface ProjectSettings {
   currentDayId: string | null;
   /** Shot selected in the shooting view. */
   currentShotId: string | null;
+  /** Properties summarising a shot (see keyfields.ts); null = guessed. */
+  keyFieldIds: string[] | null;
 }
 
 export interface Project {

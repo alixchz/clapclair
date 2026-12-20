@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type DragEvent } from 'react';
+import { KeyProps } from '../components/keyprops';
+import { keyFields } from '../model/keyfields';
 import { DeviceBar } from '../components/devices';
 import { Journal, TakeEditor, TakeLine } from '../components/takes';
 import { Empty, Gutter, Modal, useColumnWidths, useKey } from '../components/ui';
 import { valueText } from '../model/exports';
-import { launchTake } from '../model/ops';
+import { launchTake, moveItem } from '../model/ops';
 import { timestampName } from '../model/numbering';
 import { PROP_STATUS_LABEL } from '../model/props';
 import { dayTiming, dayTitle, fmtMin, STATUS_LABEL } from '../model/schedule';
@@ -13,7 +15,7 @@ import { DurationInput, SHIFT_LABEL } from '../components/scenes';
 import { sceneTitle, shotLocation } from '../model/cast';
 import { useStore } from '../store/store';
 
-const ALL = '__all__';
+import { ALL_SHOTS as ALL } from '../components/camera';
 
 export function Shooting() {
   const { p, N, shots, status, takes, scenes, cast } = useDerived();
@@ -51,10 +53,19 @@ export function Shooting() {
     }
   };
   const planned = useMemo(() => {
-    if (!day) return p.shots.filter((s) => !s.skipped).map((s) => ({ shot: s, start: null as number | null }));
+    if (!day) return p.shots.filter((s) => !s.skipped).map((s) => ({ shot: s, start: null as number | null, itemId: null as string | null, index: -1 }));
     const tm = dayTiming(day, shots, p.settings.defaultShootMin);
-    return tm.items.flatMap((ti) => (ti.item.kind === 'shot' && shots.get(ti.item.shotId) ? [{ shot: shots.get(ti.item.shotId)!, start: ti.start }] : []));
+    return tm.items.flatMap((ti, index) =>
+      ti.item.kind === 'shot' && shots.get(ti.item.shotId) ? [{ shot: shots.get(ti.item.shotId)!, start: ti.start as number | null, itemId: ti.item.id as string | null, index }] : [],
+    );
   }, [day, p.shots, shots, p.settings.defaultShootMin]);
+  // Drag and drop changes the shooting order of the followed day.
+  const [drag, setDrag] = useState<{ from: string; over: number | null } | null>(null);
+  const dropAt = (e: DragEvent, index: number) => {
+    e.preventDefault();
+    if (day && drag) update((d) => moveItem(d, drag.from, day.id, index));
+    setDrag(null);
+  };
 
   const currentId =
     p.settings.currentShotId && shots.has(p.settings.currentShotId)
@@ -115,16 +126,11 @@ export function Shooting() {
   const roleField = (role: string) => p.fields.find((f) => f.role === role);
   const desc = roleField('description');
   const dial = roleField('dialogue');
-  const chips = [
-    ...['shotSize']
-      .map(roleField)
-      .filter((f): f is NonNullable<typeof f> => !!f)
-      .map((f) => (shot ? valueText(shot.values[f.id]) : '')),
-    shot ? shotLocation(shot, p) : '',
-  ].filter(Boolean);
+  const chips = [shot ? shotLocation(shot, p) : ''].filter(Boolean);
+  const keyIds = new Set(keyFields(p).map((f) => f.id));
   const scene = shot?.sceneId ? scenes.get(shot.sceneId) : undefined;
   const castHere = shot ? (cast.byShot.get(shot.id) ?? []).map((id) => p.characters.find((c) => c.id === id)!) : [];
-  const others = p.fields.filter((f) => !f.role || f.role === 'notes');
+  const others = p.fields.filter((f) => (!f.role || f.role === 'notes' || f.role === 'shotSize') && !keyIds.has(f.id));
   const shotProps = shot ? p.props.filter((x) => x.shotIds.includes(shot.id)) : [];
 
   return (
@@ -157,35 +163,75 @@ export function Shooting() {
               {hideDone && hidden > 0 && <span className="muted"> ({hidden})</span>}
             </label>
           </div>
+          {day && list.length > 1 && <p className="note drag-hint">Glisse un plan pour changer l’ordre de tournage.</p>}
           <ol className="slist">
             {!list.length && <li className="muted pad">{day ? 'Aucun plan dans cette journée : place-les dans Planning.' : 'Aucun plan.'}</li>}
             {hideDone && planned.length > 0 && list.length === 1 && isOver(list[0].shot.id) && <li className="muted pad">Tous les plans de cette journée sont dans la boîte.</li>}
-            {list.map(({ shot: s, start }) => {
+            {list.map(({ shot: s, start, itemId, index }) => {
               const st = status.get(s.id)!;
               const n = N.shotTakes[s.id]?.length ?? 0;
+              const dnd = !!day && !!itemId;
+              const endIndex = list.length ? list[list.length - 1].index + 1 : 0;
               return (
-                <li key={s.id}>
+                <li
+                  key={s.id}
+                  className={drag && drag.over === index ? 'drop-before' : ''}
+                  draggable={dnd}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('text/plain', s.label);
+                    e.dataTransfer.effectAllowed = 'move';
+                    setDrag({ from: itemId!, over: null });
+                  }}
+                  onDragEnd={() => setDrag(null)}
+                  onDragOver={(e) => {
+                    if (!drag) return;
+                    e.preventDefault();
+                    const r = e.currentTarget.getBoundingClientRect();
+                    // Lower half of a row: drop after it.
+                    const after = e.clientY > r.top + r.height / 2;
+                    const next = after ? list[list.findIndex((x) => x.shot.id === s.id) + 1]?.index ?? endIndex : index;
+                    if (drag.over !== next) setDrag({ ...drag, over: next });
+                  }}
+                  onDrop={(e) => drag && dropAt(e, drag.over ?? index)}
+                >
                   <button
                     className={`srow st-${st} ${s.id === currentId ? 'cur' : ''}`}
                     aria-current={s.id === currentId ? 'true' : undefined}
+                    aria-label={`Plan ${s.label}, ${STATUS_LABEL[st]}`}
                     onClick={() => {
                       setCurrent(s.id);
                       setPane('shot');
                     }}
                   >
-                    <span className="pl-n">{s.label}</span>
+                    <span className="srow-l">
+                      <span className="pl-n">{s.label}</span>
+                      <span className="srow-st">{STATUS_LABEL[st]}</span>
+                      {n > 0 && <span className="srow-st">{n} prise{n > 1 ? 's' : ''}</span>}
+                    </span>
                     <span className="pl-m">
-                      <span className="pl-t">
-                        {timed && start !== null ? fmtMin(start) + ' · ' : ''}
-                        {STATUS_LABEL[st]}
-                        {n ? ` · ${n} prise${n > 1 ? 's' : ''}` : ''}
-                      </span>
+                      {(timed && start !== null) || keyIds.size > 0 ? (
+                        <span className="pl-t">
+                          {timed && start !== null ? fmtMin(start) + ' · ' : ''}
+                          <KeyProps shot={s} />
+                        </span>
+                      ) : null}
                       {desc && <span className="pl-x">{valueText(s.values[desc.id])}</span>}
                     </span>
                   </button>
                 </li>
               );
             })}
+            {drag && list.length > 0 && (
+              <li
+                className={`drop-end ${drag.over === list[list.length - 1].index + 1 ? 'on' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  const end = list[list.length - 1].index + 1;
+                  if (drag.over !== end) setDrag({ ...drag, over: end });
+                }}
+                onDrop={(e) => dropAt(e, list[list.length - 1].index + 1)}
+              />
+            )}
           </ol>
         </section>
         <Gutter side="left" label="Largeur de la liste des plans" width={panes.widths.list} onResize={(w) => panes.set('list', w)} onReset={() => panes.reset('list')} />
@@ -217,14 +263,6 @@ export function Shooting() {
                     <span className="note">s ou mm:ss</span>
                   </label>
                 </div>
-                <div className="row tight">
-                  <button onClick={() => idx > 0 && setCurrent(list[idx - 1].shot.id)} disabled={idx <= 0} aria-label="Plan précédent">
-                    Préc.
-                  </button>
-                  <button onClick={() => idx < list.length - 1 && setCurrent(list[idx + 1].shot.id)} disabled={idx < 0 || idx >= list.length - 1} aria-label="Plan suivant">
-                    Suiv.
-                  </button>
-                </div>
               </div>
               {desc && valueText(shot.values[desc.id]) && (
                 <div className="txt">
@@ -232,6 +270,7 @@ export function Shooting() {
                   {valueText(shot.values[desc.id])}
                 </div>
               )}
+              <KeyProps shot={shot} labelled className="sh-keys" />
               {dial && valueText(shot.values[dial.id]) && (
                 <div className="txt">
                   <h3>{dial.name}</h3>

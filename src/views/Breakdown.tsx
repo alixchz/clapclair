@@ -4,7 +4,7 @@ import { Empty, Gutter, ResizableTh, useColumnWidths, useConfirm, useMultiSelect
 import { fmtSec, orderedScenes, sceneStats, sceneTitle } from '../model/cast';
 import { makeScene, makeShot } from '../model/factory';
 import { valueText } from '../model/exports';
-import { assignScene, deleteShots, scheduleShots } from '../model/ops';
+import { assignScene, deleteShots, insertShotAfter, scheduleShots } from '../model/ops';
 import type { TimeShift } from '../model/types';
 import { dayTitle, shotBest, STATUS_LABEL, type ShotStatus } from '../model/schedule';
 import { useDerived } from '../store/derived';
@@ -52,6 +52,9 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
   }, [p.shots, q, filter, status, scenes]);
   const visibleIds = useMemo(() => visible.map((s) => s.id), [visible]);
   const ms = useMultiSelect(visibleIds);
+  const timed = p.settings.planningMode === 'timed';
+  const anchorId = open ?? ms.ordered[ms.ordered.length - 1];
+  const anchor = anchorId ? p.shots.find((s) => s.id === anchorId) : undefined;
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: p.shots.length };
     for (const s of status.values()) c[s] = (c[s] ?? 0) + 1;
@@ -110,15 +113,13 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
           <button onClick={() => setCols(true)}>Colonnes</button>
           <button onClick={onImport}>Importer une shotlist</button>
           <button
-            onClick={() =>
-              update((d) => {
-                const s = makeShot(String(d.shots.length + 1));
-                d.shots.push(s);
-                setOpen(s.id);
-              })
-            }
+            onClick={() => {
+              // After the shot open in the panel, else the last ticked one, else at the end.
+              const after = open ?? ms.ordered[ms.ordered.length - 1] ?? null;
+              update((d) => setOpen(insertShotAfter(d, after).id));
+            }}
           >
-            Ajouter un plan
+            {anchor ? `Ajouter un plan après le ${anchor.label}` : 'Ajouter un plan'}
           </button>
         </div>
 
@@ -129,7 +130,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
             <button onClick={() => bulk((d) => d.shots.forEach((s) => ms.sel.has(s.id) && (s.skipped = !s.skipped)), 'Statut abandonné inversé')}>
               Abandonner / réactiver
             </button>
-            <button onClick={() => setBulkMin(true)}>Temps de tournage…</button>
+            {timed && <button onClick={() => setBulkMin(true)}>Temps de tournage…</button>}
             <select
               aria-label="Scène de la sélection"
               value=""
@@ -224,7 +225,11 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                 <ResizableTh width={widths.status} onResize={(w) => set('status', w)}>Statut</ResizableTh>
                 <ResizableTh width={widths.sec} onResize={(w) => set('sec', w)}>Durée (s)</ResizableTh>
                 <ResizableTh width={widths.takes} onResize={(w) => set('takes', w)}>Prises</ResizableTh>
-                <ResizableTh width={widths.min} onResize={(w) => set('min', w)}>Tournage</ResizableTh>
+                {timed && (
+                  <ResizableTh width={widths.min} onResize={(w) => set('min', w)}>
+                    Tournage
+                  </ResizableTh>
+                )}
                 {fields.map((f) => (
                   <ResizableTh key={f.id} width={widths[f.id] ?? 140} onResize={(w) => set(f.id, w)}>
                     {f.name}
@@ -294,7 +299,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                       />
                     </td>
                     <td>{nt > 0 && <RatingBadge rank={shotBest(s.id, N, takes)}>{nt}</RatingBadge>}</td>
-                    <td className="num">{s.shootMin ?? <span className="muted">{p.settings.defaultShootMin}</span>} min</td>
+                    {timed && <td className="num">{s.shootMin ?? <span className="muted">{p.settings.defaultShootMin}</span>} min</td>}
                     {fields.map((f) => (
                       <td key={f.id} className={f.type === 'longtext' ? 'long' : ''}>
                         <div className="clamp">{valueText(s.values[f.id])}</div>

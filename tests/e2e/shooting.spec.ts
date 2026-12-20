@@ -22,11 +22,11 @@ test('follows the day plan, numbers files and fixes a gap', async ({ page }) => 
   await current.getByRole('button', { name: 'doublée' }).click();
 
   // The camera shows one more file than expected: a false start.
-  await page.getByTestId('device-Cam A').getByRole('button', { name: 'Contrôler' }).click();
+  await page.getByTestId('device-Cam A').getByRole('button', { name: 'Recalage' }).click();
   await page.getByLabel('Numéro affiché').fill('3');
   await page.getByRole('button', { name: 'Valider' }).click();
   await expect(page.getByRole('dialog', { name: 'Écart sur Cam A' })).toBeVisible();
-  await page.getByRole('button', { name: /Ajouter 1 fichier hors app/ }).click();
+  await page.getByRole('button', { name: /Ajouter 1 prise vide/ }).click();
   await expect(page.getByTestId('device-Cam A')).toContainText('Vérifié');
   await expect(cam).toContainText('C0004.MP4');
 
@@ -51,15 +51,15 @@ test('follows the day plan, numbers files and fixes a gap', async ({ page }) => 
   const csv = readFileSync(await (await dl).path(), 'utf8');
   expect(csv.split('\r\n')[0]).toBe('File Name,Camera #,Scene,Shot,Take,Good Take,Keywords,Comments,Description');
   expect(csv).toContain('C0002.MP4,Cam A,1,P1,2,1,P1,TB ; doublée');
-  expect(csv).toContain('C0003.MP4,Cam A,,,,,hors app');
+  expect(csv).toContain('C0003.MP4,Cam A,,,,,prise vide');
 });
 
 test('format resets numbering per device setting', async ({ page }) => {
   await openDemo(page);
   await goTo(page, 'Tournage');
   await page.getByRole('button', { name: /Lancer une prise/ }).click();
-  await page.getByTestId('device-Son').getByRole('button', { name: 'Actions Son' }).click();
-  await page.getByRole('button', { name: /Formatage de la carte/ }).click();
+  await page.getByTestId('device-Son').getByRole('button', { name: 'Réglages Son' }).click();
+  await page.getByRole('button', { name: /Formater la carte/ }).click();
   await page.getByRole('button', { name: 'Formater quand même' }).click();
   await expect(page.getByTestId('device-Son')).toContainText('carte 2');
   await expect(page.getByLabel('Prochain fichier Son')).toContainText('ZOOM0001.WAV');

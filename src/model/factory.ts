@@ -95,6 +95,7 @@ export function makeProject(name = 'Nouveau tournage'): Project {
       rolling: { [cam.id]: true },
       currentDayId: null,
       currentShotId: null,
+      keyFieldIds: null,
     },
   };
 }

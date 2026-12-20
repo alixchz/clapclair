@@ -1,9 +1,9 @@
 import { DurationInput, SceneSelect, SHIFT_LABEL } from '../components/scenes';
 import { DraftInput, FieldInput, RatingBadge, useConfirm } from '../components/ui';
 import type { TimeShift } from '../model/types';
-import { makeShot } from '../model/factory';
+import { CameraButton } from '../components/camera';
 import { bestRank, takeSummary } from '../model/numbering';
-import { deleteShots } from '../model/ops';
+import { deleteShots, insertShotAfter } from '../model/ops';
 import { PROP_STATUS_LABEL } from '../model/props';
 import { STATUS_LABEL } from '../model/schedule';
 import { useDerived } from '../store/derived';
@@ -32,6 +32,7 @@ export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose
           </button>
         </div>
         <h2>Plan {s.label}</h2>
+        <CameraButton shotId={shotId} label={s.label} />
         <button className="ghost" onClick={onClose} aria-label="Fermer la fiche">
           Fermer
         </button>
@@ -42,6 +43,7 @@ export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose
             Numéro
             <DraftInput value={s.label} onCommit={(v) => edit((x) => (x.label = v.trim() || x.label))} />
           </label>
+          {p.settings.planningMode === 'timed' && (
           <label className="fld">
             Temps de tournage (min)
             <DraftInput
@@ -51,6 +53,7 @@ export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose
               onCommit={(v) => edit((x) => (x.shootMin = v.trim() === '' ? null : Math.max(0, Number(v) || 0)))}
             />
           </label>
+          )}
         </div>
         <div className="grid2">
           <label className="fld">
@@ -142,11 +145,7 @@ export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose
         <div className="row panel-foot">
           <button
             onClick={() =>
-              update((d) => {
-                const n = makeShot(s.label + '+');
-                d.shots.splice(i + 1, 0, n);
-                onOpen(n.id);
-              })
+              update((d) => onOpen(insertShotAfter(d, shotId).id))
             }
           >
             Insérer un plan après

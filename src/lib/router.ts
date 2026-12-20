@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 
-export type ViewId = 'decoupage' | 'frise' | 'planning' | 'personnages' | 'accessoires' | 'tournage' | 'reglages';
+export type ViewId = 'decoupage' | 'timeline' | 'planning' | 'personnages' | 'accessoires' | 'tournage' | 'reglages';
 export const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'decoupage', label: 'Découpage' },
-  { id: 'frise', label: 'Frise' },
   { id: 'planning', label: 'Planning' },
+  { id: 'tournage', label: 'Tournage' },
+  { id: 'timeline', label: 'Timeline' },
   { id: 'personnages', label: 'Personnages' },
   { id: 'accessoires', label: 'Accessoires' },
-  { id: 'tournage', label: 'Tournage' },
   { id: 'reglages', label: 'Réglages' },
 ];
 
@@ -20,7 +20,9 @@ export interface Route {
 export function parseHash(hash: string): Route {
   const m = /^#\/p\/([^/]+)(?:\/([a-z]+))?/.exec(hash);
   if (!m) return { projectId: null, view: 'decoupage' };
-  const view = VIEWS.some((v) => v.id === m[2]) ? (m[2] as ViewId) : 'decoupage';
+  // "frise" was the timeline's address before it was renamed.
+  const id = m[2] === 'frise' ? 'timeline' : m[2];
+  const view = VIEWS.some((v) => v.id === id) ? (id as ViewId) : 'decoupage';
   return { projectId: decodeURIComponent(m[1]), view };
 }
 

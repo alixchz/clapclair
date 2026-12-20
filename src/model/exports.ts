@@ -53,7 +53,7 @@ export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): str
             .filter(Boolean)
             .join(', '),
         ]);
-      } else rows.push([f.name, d.name, '', '', '', '', 'hors app', 'fichier hors app', 'carte ' + f.card]);
+      } else rows.push([f.name, d.name, '', '', '', '', 'prise vide', 'prise vide', 'carte ' + f.card]);
     }
   }
   return rows;
@@ -180,7 +180,7 @@ export function workbookSheets(p: Project): SheetOut[] {
         ]);
     } else {
       const d = p.devices.find((x) => x.id === ev.device);
-      const label = { extra: 'fichier hors app', format: 'formatage', set: 'recalage', check: 'contrôle' }[ev.k];
+      const label = { extra: 'prise vide', format: 'formatage', set: 'recalage manuel', check: 'recalage' }[ev.k];
       const extra = ev.k === 'check' ? (N.checks[ev.id].ok ? 'conforme' : 'attendu ' + N.checks[ev.id].expected) : '';
       journal.rows.push([
         when(ev.t),

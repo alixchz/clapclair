@@ -1,5 +1,5 @@
-import { makeDay, uid } from './factory';
-import type { DayItem, Project, Rating, ShootDay, TakeEvent } from './types';
+import { makeDay, makeShot, uid } from './factory';
+import type { DayItem, Project, Rating, ShootDay, Shot, TakeEvent } from './types';
 
 /**
  * Mutations applied to a draft copy of the project (see store.update).
@@ -155,4 +155,46 @@ export function deleteScene(p: Project, id: string) {
   p.scenes = p.scenes.filter((s) => s.id !== id);
   for (const s of p.shots) if (s.sceneId === id) s.sceneId = null;
   for (const c of p.characters) for (const k of c.costumes) k.sceneIds = k.sceneIds.filter((x) => x !== id);
+}
+
+/**
+ * Move several planned items (possibly from several days) to one place,
+ * keeping their relative order. `toIndex` counts the target day's items
+ * before the move.
+ */
+export function moveItems(p: Project, itemIds: string[], toDayId: string, toIndex: number) {
+  const set = new Set(itemIds);
+  const to = p.days.find((d) => d.id === toDayId);
+  if (!to || !set.size) return;
+  const moving: DayItem[] = [];
+  for (const d of p.days) for (const it of d.items) if (set.has(it.id)) moving.push(it);
+  const at = to.items.slice(0, Math.max(0, toIndex)).filter((it) => !set.has(it.id)).length;
+  for (const d of p.days) d.items = d.items.filter((it) => !set.has(it.id));
+  to.items.splice(Math.min(at, to.items.length), 0, ...moving);
+}
+
+/** Label for a shot inserted after `label`: 5 -> 5.a, 5.a -> 5.b, 5.9 -> 5.10. */
+export function nextLabel(label: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  const bump = (l: string): string => {
+    let m = /^(.*[.\-_])([a-y])$/i.exec(l);
+    if (m) return m[1] + String.fromCharCode(m[2].charCodeAt(0) + 1);
+    m = /^(.*[.\-_])(\d+)$/.exec(l);
+    if (m) return m[1] + (Number(m[2]) + 1);
+    return l + '.a';
+  };
+  let c = bump(label);
+  // "5" followed by an existing "5.a": try 5.b, 5.c...
+  for (let i = 0; used.has(c) && i < 50; i++) c = bump(c);
+  return used.has(c) ? label + '+' : c;
+}
+
+/** Insert a new shot right after another one, in the same scene. */
+export function insertShotAfter(p: Project, afterId: string | null): Shot {
+  const i = afterId ? p.shots.findIndex((s) => s.id === afterId) : -1;
+  const prev = i >= 0 ? p.shots[i] : p.shots[p.shots.length - 1];
+  const label = prev ? nextLabel(prev.label, p.shots.map((s) => s.label)) : '1';
+  const s = makeShot(label, { sceneId: prev?.sceneId ?? null });
+  p.shots.splice(i >= 0 ? i + 1 : p.shots.length, 0, s);
+  return s;
 }
