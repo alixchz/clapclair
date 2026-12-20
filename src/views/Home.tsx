@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useConfirm } from '../components/ui';
 import { demoProject } from '../lib/demo';
 import { navigate } from '../lib/router';
-import { downloadBlob, fileSlug } from '../lib/sheets';
+import { backupJson, downloadBlob, exportName } from '../lib/sheets';
 import { flushNow, useStore } from '../store/store';
 import { get } from 'idb-keyval';
 
@@ -22,7 +22,8 @@ export function Home({ notFound }: { notFound?: boolean }) {
   const backup = async (id: string) => {
     await flushNow();
     const p = await get(`clapclair:project:${id}`);
-    if (p) downloadBlob(`${fileSlug(p.name)}_sauvegarde.json`, JSON.stringify({ app: 'clapclair', savedAt: Date.now(), project: p }), 'application/json');
+    const at = new Date();
+    if (p) downloadBlob(exportName(p.name, 'sauvegarde', 'json', at), backupJson(p, at), 'application/json');
   };
 
   return (

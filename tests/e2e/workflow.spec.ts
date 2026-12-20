@@ -73,7 +73,7 @@ test('planning: colours, no arrows, several items moved at once across days', as
   await expect(d2.locator('.day-item.shot').nth(3)).toHaveClass(/st-done/);
 });
 
-test('breakdown: add a shot after the selected one, camera button opens it in the shooting view', async ({ page }) => {
+test('breakdown: add a shot after the selected one, Roll button on each row opens it in the shooting view', async ({ page }) => {
   await openDemo(page);
   await goTo(page, 'Découpage');
   await page.getByRole('button', { name: 'Ouvrir le plan 3' }).click();
@@ -82,8 +82,8 @@ test('breakdown: add a shot after the selected one, camera button opens it in th
   const labels = page.locator('table.grid tbody tr:not(.scene-head) td.lbl button');
   await expect(labels).toHaveText(['1', '2', '3', '3.a', '4.a', '4.b', '5']);
 
-  await page.getByRole('button', { name: 'Ouvrir le plan 4.a' }).click();
-  await page.getByRole('button', { name: 'Tourner le plan 4.a' }).click();
+  // Roll straight from the table row, without opening the shot.
+  await page.getByRole('row', { name: /Ouvrir le plan 4\.a/ }).getByRole('button', { name: 'Roll, plan 4.a' }).click();
   await expect(page.getByRole('link', { name: 'Tournage', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.sh-n')).toHaveText('4.a');
   await expect(page.getByLabel('Journée suivie')).toHaveValue(/.+/);
@@ -96,7 +96,7 @@ test('timeline detail shows key properties and opens the shot in the shooting vi
   await page.getByRole('listitem', { name: /^Plan 5,/ }).click();
   const detail = page.getByRole('region', { name: 'Plan 5 sur la frise' });
   await expect(detail.getByLabel('Propriétés du plan')).toHaveText('Valeur Insert');
-  await detail.getByRole('button', { name: 'Tourner le plan 5' }).click();
+  await detail.getByRole('button', { name: 'Roll, plan 5' }).click();
   await expect(page.locator('.sh-n')).toHaveText('5');
 });
 

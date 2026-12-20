@@ -84,8 +84,29 @@ export function downloadBlob(name: string, data: Blob | string, mime = 'applicat
 
 export const fileSlug = (s: string) =>
   (s || 'tournage')
+    .replace(/œ/g, 'oe')
+    .replace(/Œ/g, 'OE')
+    .replace(/æ/g, 'ae')
+    .replace(/Æ/g, 'AE')
+    .replace(/ß/g, 'ss')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^\w-]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 40) || 'tournage';
+
+/**
+ * Name of an exported file, stamped with the local date and time so that
+ * successive versions sort and can be told apart:
+ * Mon_tournage_resolve_2026-12-20_19-24-05.csv
+ */
+export function exportName(project: string, kind: string, ext: string, at: Date = new Date()): string {
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}_${p2(at.getHours())}-${p2(at.getMinutes())}-${p2(at.getSeconds())}`;
+  return `${fileSlug(project)}_${kind}_${stamp}.${ext}`;
+}
+
+/** Backup file content: the project plus the time it was saved. */
+export function backupJson(project: unknown, at: Date): string {
+  return JSON.stringify({ app: 'clapclair', savedAt: at.getTime(), project });
+}

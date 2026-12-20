@@ -48,7 +48,9 @@ test('follows the day plan, numbers files and fixes a gap', async ({ page }) => 
   await page.getByRole('button', { name: 'Fichier' }).click();
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: /Exporter pour DaVinci Resolve/ }).click();
-  const csv = readFileSync(await (await dl).path(), 'utf8');
+  const csvFile = await dl;
+  expect(csvFile.suggestedFilename()).toMatch(/^Exemple_Les_cles_resolve_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv$/);
+  const csv = readFileSync(await csvFile.path(), 'utf8');
   expect(csv.split('\r\n')[0]).toBe('File Name,Camera #,Scene,Shot,Take,Good Take,Keywords,Comments,Description');
   expect(csv).toContain('C0002.MP4,Cam A,1,P1,2,1,P1,TB ; doublée');
   expect(csv).toContain('C0003.MP4,Cam A,,,,,prise vide');

@@ -5,7 +5,7 @@ import { useStore } from '../store/store';
 /** Day selector value of the shooting view meaning "all shots, film order". */
 export const ALL_SHOTS = '__all__';
 
-/** Small button opening a shot in the shooting view, on the day it is planned. */
+/** "Roll": small button opening a shot in the shooting view, on the day it is planned. */
 export function CameraButton({ shotId, label }: { shotId: string; label: string }) {
   const { p, dayOf } = useDerived();
   const update = useStore((s) => s.update);
@@ -13,8 +13,10 @@ export function CameraButton({ shotId, label }: { shotId: string; label: string 
     <button
       className="small camera-btn"
       title="Ouvrir ce plan dans la vue Tournage"
-      aria-label={`Tourner le plan ${label}`}
-      onClick={() => {
+      aria-label={`Roll, plan ${label}`}
+      onClick={(e) => {
+        // Inside a clickable table row: do not open the shot panel too.
+        e.stopPropagation();
         update(
           (d) => {
             d.settings.currentShotId = shotId;
@@ -25,7 +27,7 @@ export function CameraButton({ shotId, label }: { shotId: string; label: string 
         navigate(p.id, 'tournage');
       }}
     >
-      🎥 Caméra
+      🎥 Roll
     </button>
   );
 }

@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
+import { CameraButton } from '../components/camera';
 import { DurationInput, ScenesDialog, ShiftBadge } from '../components/scenes';
 import { Empty, Gutter, ResizableTh, useColumnWidths, useConfirm, useMultiSelect, RatingBadge, Modal } from '../components/ui';
 import { fmtSec, orderedScenes, sceneStats, sceneTitle } from '../model/cast';
@@ -222,6 +223,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                   </ResizableTh>
                 )}
                 <ResizableTh width={widths.label} onResize={(w) => set('label', w)}>Plan</ResizableTh>
+                <th className="roll-col" aria-label="Roll" />
                 <ResizableTh width={widths.status} onResize={(w) => set('status', w)}>Statut</ResizableTh>
                 <ResizableTh width={widths.sec} onResize={(w) => set('sec', w)}>Durée (s)</ResizableTh>
                 <ResizableTh width={widths.takes} onResize={(w) => set('takes', w)}>Prises</ResizableTh>
@@ -251,7 +253,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                   <Fragment key={s.id}>
                     {newScene && (
                       <tr className="scene-head">
-                        <td colSpan={7 + fields.length}>
+                        <td colSpan={9 + fields.length}>
                           <div className="scene-head-in">
                             <b>{sceneTitle(sc)}</b>
                             {ss && (
@@ -286,6 +288,9 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                         {s.label}
                       </button>
                       <ShiftBadge shift={s.timeShift} />
+                    </td>
+                    <td className="roll-col">
+                      <CameraButton shotId={s.id} label={s.label} />
                     </td>
                     <td>
                       <span className={`status ${st}`}>{STATUS_LABEL[st]}</span>

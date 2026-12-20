@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { DraftInput, Modal, useKey } from '../components/ui';
 import { resolveCsv, workbookSheets } from '../model/exports';
 import { href, VIEWS, type ViewId } from '../lib/router';
-import { downloadBlob, fileSlug, writeWorkbook } from '../lib/sheets';
+import { backupJson, downloadBlob, exportName, writeWorkbook } from '../lib/sheets';
 import { useProject, useStore } from '../store/store';
 import { Breakdown } from './Breakdown';
 import { CastView } from './CastView';
@@ -98,7 +98,7 @@ function FileMenu({ onClose, onImport }: { onClose: () => void; onImport: () => 
         <button
           onClick={() => {
             if (!takes) return notify('Aucune prise à exporter');
-            downloadBlob(`${fileSlug(p.name)}_resolve.csv`, resolveCsv(p), 'text/csv');
+            downloadBlob(exportName(p.name, 'resolve', 'csv'), resolveCsv(p), 'text/csv');
           }}
         >
           <b>Exporter pour DaVinci Resolve</b>
@@ -107,13 +107,18 @@ function FileMenu({ onClose, onImport }: { onClose: () => void; onImport: () => 
         <button
           onClick={async () => {
             const blob = await writeWorkbook(workbookSheets(p));
-            downloadBlob(`${fileSlug(p.name)}.xlsx`, blob);
+            downloadBlob(exportName(p.name, 'classeur', 'xlsx'), blob);
           }}
         >
           <b>Exporter le classeur</b>
           <span className="note">xlsx : découpage avec statut et prises, planning, accessoires, journal.</span>
         </button>
-        <button onClick={() => downloadBlob(`${fileSlug(p.name)}_sauvegarde.json`, JSON.stringify({ app: 'clapclair', savedAt: Date.now(), project: p }), 'application/json')}>
+        <button
+          onClick={() => {
+            const at = new Date();
+            downloadBlob(exportName(p.name, 'sauvegarde', 'json', at), backupJson(p, at), 'application/json');
+          }}
+        >
           <b>Sauvegarder le tournage</b>
           <span className="note">Fichier .json à rouvrir sur un autre appareil depuis l’accueil.</span>
         </button>
