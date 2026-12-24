@@ -12,7 +12,7 @@ import { useDerived } from '../store/derived';
 import { useStore } from '../store/store';
 import { ShotPanel } from './ShotPanel';
 
-const FILTERS: (ShotStatus | 'all')[] = ['all', 'todo', 'started', 'done', 'skipped'];
+const FILTERS: (ShotStatus | 'all')[] = ['all', 'todo', 'started', 'done', 'derushed', 'skipped'];
 
 export function Breakdown({ onImport }: { onImport: () => void }) {
   const { p, N, takes, status, dayOf, scenes } = useDerived();
@@ -98,7 +98,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
         <div className="toolbar">
           <input type="search" className="search" placeholder="Chercher un plan, un personnage, une réplique" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher" />
           <div className="seg" role="group" aria-label="Filtrer par statut">
-            {FILTERS.map((f) => (
+            {FILTERS.filter((f) => f !== 'derushed' || counts.derushed || filter === f).map((f) => (
               <button key={f} className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
                 {f === 'all' ? 'Tous' : STATUS_LABEL[f]} <span className="count">{counts[f] ?? 0}</span>
               </button>
@@ -259,7 +259,7 @@ export function Breakdown({ onImport }: { onImport: () => void }) {
                             {ss && (
                               <span className="muted">
                                 {ss.shots} plan{ss.shots > 1 ? 's' : ''}, {fmtSec(ss.seconds)}
-                                {ss.unknownSec ? ` (+${ss.unknownSec} sans durée)` : ''}, {ss.byStatus.done}/{ss.shots - ss.byStatus.skipped} dans la boîte
+                                {ss.unknownSec ? ` (+${ss.unknownSec} sans durée)` : ''}, {ss.byStatus.done + ss.byStatus.derushed}/{ss.shots - ss.byStatus.skipped} dans la boîte
                               </span>
                             )}
                             {sc?.summary && <span className="muted scene-sum">{sc.summary}</span>}

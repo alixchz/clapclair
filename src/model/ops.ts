@@ -136,6 +136,7 @@ export function deleteDevice(p: Project, id: string) {
   p.devices = p.devices.filter((d) => d.id !== id);
   p.events = p.events.filter((e) => e.k === 'take' || e.device !== id);
   for (const e of p.events) if (e.k === 'take') e.devices = e.devices.filter((x) => x !== id);
+  p.rushes = p.rushes.filter((r) => r.deviceId !== id);
   delete p.settings.rolling[id];
 }
 
@@ -197,4 +198,15 @@ export function insertShotAfter(p: Project, afterId: string | null): Shot {
   const s = makeShot(label, { sceneId: prev?.sceneId ?? null });
   p.shots.splice(i >= 0 ? i + 1 : p.shots.length, 0, s);
   return s;
+}
+
+/** "On en est là": this item starts now; whatever follows shifts with it. */
+export function hereNow(p: Project, dayId: string, itemId: string, now: number) {
+  const day = p.days.find((d) => d.id === dayId);
+  const i = day?.items.findIndex((x) => x.id === itemId) ?? -1;
+  if (!day || i < 0) return;
+  // Earlier marks tell what happened; later ones are void.
+  const before = new Set(day.items.slice(0, i).map((x) => x.id));
+  day.real = Object.fromEntries(Object.entries(day.real).filter(([id, t]) => before.has(id) && t <= now));
+  day.real[itemId] = now;
 }

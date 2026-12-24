@@ -56,7 +56,7 @@ export function makeProp(name: string, over: Partial<Prop> = {}): Prop {
 }
 
 export function makeDay(over: Partial<ShootDay> = {}): ShootDay {
-  return { id: uid(), date: '', label: '', start: '09:00', end: '19:00', items: [], ...over };
+  return { id: uid(), date: '', label: '', start: '09:00', end: '19:00', items: [], real: {}, info: '', callLead: 30, ...over };
 }
 
 export function makeField(name: string, over: Partial<FieldDef> = {}): FieldDef {
@@ -88,6 +88,7 @@ export function makeProject(name = 'Nouveau tournage'): Project {
     days: [makeDay({ label: 'Jour 1' })],
     devices: [cam],
     events: [],
+    rushes: [],
     tags: [...DEFAULT_TAGS],
     settings: {
       defaultShootMin: 15,
@@ -115,7 +116,8 @@ export function migrate(raw: unknown): Project {
     characters: p.characters ?? [],
     props: p.props ?? [],
     crew: p.crew ?? [],
-    days: p.days?.length ? p.days : base.days,
+    rushes: p.rushes ?? [],
+    days: p.days?.length ? p.days.map((d) => makeDay(d)) : base.days,
     devices: p.devices?.length ? p.devices.map((d) => makeDevice(d.name, d)) : base.devices,
     tags: p.tags ?? base.tags,
     settings: { ...base.settings, ...(p.settings ?? {}) },

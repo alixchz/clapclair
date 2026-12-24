@@ -32,7 +32,7 @@ export interface Timeline {
 
 /** The film laid end to end in fiction order. Dropped shots are left out. */
 export function layoutTimeline(p: Pick<Project, 'shots'>, status: Map<string, ShotStatus>, unknownSec = UNKNOWN_SEC): Timeline {
-  const out: Timeline = { shots: [], scenes: [], total: 0, byStatus: { todo: 0, started: 0, done: 0, skipped: 0 }, unknown: 0, skipped: 0 };
+  const out: Timeline = { shots: [], scenes: [], total: 0, byStatus: { todo: 0, started: 0, done: 0, derushed: 0, skipped: 0 }, unknown: 0, skipped: 0 };
   const seen = new Set<string | null>();
   let t = 0;
   for (const s of p.shots) {

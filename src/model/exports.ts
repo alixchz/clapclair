@@ -2,6 +2,7 @@ import { actorSchedule, castLinks, fmtSec } from './cast';
 import { computeNumbering, isGoodTake, RATING_LABEL, takeSummary, type Numbering } from './numbering';
 import { PROP_STATUS_LABEL } from './props';
 import { dayTiming, dayTitle, fmtMin, shotStatus, STATUS_LABEL } from './schedule';
+import { matchRush, rushIndex } from './rush';
 import type { FieldDef, FieldValue, Project, Shot } from './types';
 
 export function csvCell(v: unknown): string {
@@ -22,7 +23,8 @@ const fieldByRole = (p: Project, role: FieldDef['role']) => p.fields.find((f) =>
 
 /**
  * Metadata for DaVinci Resolve (File > Import Metadata To > Media Pool),
- * one row per recorded file. Matching is done on "File Name"; untick
+ * one row per recorded file, under its real name once checked in Dérushage
+ * (several rows when the device made several files). Untick
  * "match using clip start and end TC" in the import dialog.
  */
 export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): string[][] {
@@ -30,6 +32,7 @@ export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): str
   const size = fieldByRole(p, 'shotSize');
   const who = fieldByRole(p, 'characters');
   const scenes = new Map(p.scenes.map((s) => [s.id, s]));
+  const real = rushIndex(p).real;
   const rows: string[][] = [['File Name', 'Camera #', 'Scene', 'Shot', 'Take', 'Good Take', 'Keywords', 'Comments', 'Description']];
   for (const ev of p.events) {
     const files = N.files[ev.id];
@@ -37,11 +40,12 @@ export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): str
     for (const d of p.devices) {
       const f = files[d.id];
       if (!f) continue;
+      const found = real[ev.id]?.[d.id];
       if (ev.k === 'take') {
         const first = shots.get(ev.shots[0]);
-        const uncertain = N.status[ev.id]?.[d.id] === 'bad';
-        rows.push([
-          f.name,
+        const uncertain = !found && N.status[ev.id]?.[d.id] === 'bad';
+        for (const name of found ?? [f.name]) rows.push([
+          name,
           d.name,
           (first?.sceneId && scenes.get(first.sceneId)?.label) || '',
           first ? 'P' + first.label : '',
@@ -53,7 +57,7 @@ export function resolveRows(p: Project, N: Numbering = computeNumbering(p)): str
             .filter(Boolean)
             .join(', '),
         ]);
-      } else rows.push([f.name, d.name, '', '', '', '', 'prise vide', 'prise vide', 'carte ' + f.card]);
+      } else for (const name of found ?? [f.name]) rows.push([name, d.name, '', '', '', '', 'prise vide', 'prise vide', 'carte ' + f.card]);
     }
   }
   return rows;
@@ -70,6 +74,10 @@ export interface SheetOut {
 /** Workbook content for the annotated export (written by src/lib/sheets.ts). */
 export function workbookSheets(p: Project): SheetOut[] {
   const N = computeNumbering(p);
+  const rush = rushIndex(p);
+  /** Files of a take, real names first when known. */
+  const namesOf = (evId: string) =>
+    p.devices.filter((d) => N.files[evId]?.[d.id]).flatMap((d) => rush.real[evId]?.[d.id] ?? [N.files[evId][d.id].name]);
   const takes = new Map(p.events.flatMap((e) => (e.k === 'take' ? [[e.id, e] as const] : [])));
   const fields = p.fields;
   const shots = new Map(p.shots.map((s) => [s.id, s]));
@@ -85,8 +93,7 @@ export function workbookSheets(p: Project): SheetOut[] {
     (N.shotTakes[s.id] ?? [])
       .map((id) => {
         const t = takes.get(id)!;
-        const f = N.files[id] ?? {};
-        const names = p.devices.filter((d) => f[d.id]).map((d) => f[d.id].name).join(' / ');
+        const names = namesOf(id).join(' / ');
         const sum = takeSummary(t);
         return `${N.takeIndex[id][s.id]}. ${names}${sum ? ' : ' + sum : ''}`;
       })
@@ -94,7 +101,7 @@ export function workbookSheets(p: Project): SheetOut[] {
   const goodFiles = (s: Shot) =>
     (N.shotTakes[s.id] ?? [])
       .filter((id) => isGoodTake(takes.get(id)!))
-      .flatMap((id) => Object.values(N.files[id] ?? {}).map((f) => f.name))
+      .flatMap(namesOf)
       .join(', ');
 
   const sceneLabel = new Map(p.scenes.map((s) => [s.id, s.label]));
@@ -102,11 +109,11 @@ export function workbookSheets(p: Project): SheetOut[] {
   const découpage: SheetOut = {
     name: 'Découpage',
     rows: [
-      ['Scène', 'Plan', 'Statut', 'Durée (s)', 'Temporalité', 'Planning', 'Temps de tournage (min)', ...fields.map((f) => f.name), 'Prises', 'Bonnes prises'],
+      ['Scène', 'Plan', 'Statut', 'Durée (s)', 'Temporalité', 'Planning', 'Temps de tournage (min)', ...fields.map((f) => f.name), 'Prises', 'Bonnes prises', 'Fichiers réels'],
       ...p.shots.map((s) => [
         (s.sceneId && sceneLabel.get(s.sceneId)) || '',
         s.label,
-        STATUS_LABEL[shotStatus(s, N)],
+        STATUS_LABEL[shotStatus(s, N, rush.takes)],
         s.screenSec ?? '',
         SHIFT[s.timeShift ?? ''],
         plan.get(s.id) ?? '',
@@ -114,9 +121,10 @@ export function workbookSheets(p: Project): SheetOut[] {
         ...fields.map((f) => valueText(s.values[f.id])),
         takeLines(s),
         goodFiles(s),
+        (N.shotTakes[s.id] ?? []).flatMap((id) => p.devices.flatMap((d) => rush.real[id]?.[d.id] ?? [])).join(', '),
       ]),
     ],
-    widths: [8, 8, 14, 9, 13, 22, 12, ...fields.map((f) => (f.type === 'longtext' ? 50 : 18)), 50, 24],
+    widths: [8, 8, 14, 9, 13, 22, 12, ...fields.map((f) => (f.type === 'longtext' ? 50 : 18)), 50, 24, 30],
   };
 
   const planning: SheetOut = {
@@ -160,9 +168,10 @@ export function workbookSheets(p: Project): SheetOut[] {
 
   const journal: SheetOut = {
     name: 'Journal',
-    rows: [['Heure', 'Événement', 'Appareil', 'Fichier', 'Plans', 'Note', 'Commentaire']],
-    widths: [20, 16, 12, 16, 14, 8, 40],
+    rows: [['Heure', 'Événement', 'Appareil', 'Fichier', 'Plans', 'Note', 'Commentaire', 'Fichier réel']],
+    widths: [20, 16, 12, 16, 14, 8, 40, 24],
   };
+  const realCell = (ev: string, dev: string) => rush.real[ev]?.[dev]?.join(', ') ?? (rush.lost[ev]?.[dev] ? 'perdu' : '');
   const when = (t: number) => new Date(t).toLocaleString('fr-FR');
   for (const ev of p.events) {
     if (ev.k === 'take') {
@@ -177,6 +186,7 @@ export function workbookSheets(p: Project): SheetOut[] {
           ev.shots.map((id) => shots.get(id)?.label ?? '?').join(', '),
           ev.r ? RATING_LABEL[ev.r] : '',
           takeSummary(ev),
+          d ? realCell(ev.id, d.id) : '',
         ]);
     } else {
       const d = p.devices.find((x) => x.id === ev.device);
@@ -190,6 +200,7 @@ export function workbookSheets(p: Project): SheetOut[] {
         '',
         '',
         extra,
+        realCell(ev.id, ev.device),
       ]);
     }
   }
@@ -216,7 +227,30 @@ export function workbookSheets(p: Project): SheetOut[] {
       ]),
     );
   }
+  const dérushage: SheetOut = {
+    name: 'Dérushage',
+    rows: [['Appareil', 'Dossier', 'Fichier réel', 'Fichier attendu', 'Plan', 'Prise', 'Note', 'État', 'Commentaire']],
+    widths: [14, 20, 26, 18, 10, 8, 8, 34, 40],
+  };
+  for (const r of p.rushes) {
+    const d = p.devices.find((x) => x.id === r.deviceId);
+    if (!d) continue;
+    for (const row of matchRush(p, r, N).rows) {
+      const t = row.ev?.k === 'take' ? row.ev : null;
+      dérushage.rows.push([
+        d.name,
+        r.folder,
+        row.file ? [row.file.name, ...row.file.also].join(', ') : '',
+        row.expected,
+        t ? t.shots.map((id) => shots.get(id)?.label ?? '?').join(', ') : row.ev ? 'prise vide' : '',
+        t && t.shots.length ? N.takeIndex[t.id][t.shots[0]] : '',
+        t?.r ? RATING_LABEL[t.r] : '',
+        row.text ?? (row.state === 'check' ? 'à vérifier' : row.state === 'todo' ? 'à valider' : row.fix === 'ignore' ? 'ignoré' : row.fix === 'lost' ? 'fichier perdu' : row.fix === 'part' ? 'suite de la prise' : 'dérushé'),
+        t ? takeSummary(t) : '',
+      ]);
+    }
+  }
   const total = p.shots.filter((s) => !s.skipped).reduce((a, s) => a + (s.screenSec ?? 0), 0);
   découpage.rows.push([], ['', 'Durée totale estimée', '', fmtSec(total)]);
-  return [découpage, planning, comédiens, accessoires, journal];
+  return [découpage, planning, comédiens, accessoires, journal, ...(p.rushes.length ? [dérushage] : [])];
 }

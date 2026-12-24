@@ -1,4 +1,5 @@
 import { useMemo, useState, type DragEvent } from 'react';
+import { NowLine, useDayNow, useHereNow } from '../components/now';
 import { KeyProps } from '../components/keyprops';
 import { keyFields } from '../model/keyfields';
 import { DeviceBar } from '../components/devices';
@@ -8,7 +9,7 @@ import { valueText } from '../model/exports';
 import { launchTake, moveItem } from '../model/ops';
 import { timestampName } from '../model/numbering';
 import { PROP_STATUS_LABEL } from '../model/props';
-import { dayTiming, dayTitle, fmtMin, STATUS_LABEL } from '../model/schedule';
+import { dayTiming, dayTitle, fmtMin, isWrapped, STATUS_LABEL } from '../model/schedule';
 import type { Rating } from '../model/types';
 import { useDerived } from '../store/derived';
 import { DurationInput, SHIFT_LABEL } from '../components/scenes';
@@ -59,6 +60,9 @@ export function Shooting() {
       ti.item.kind === 'shot' && shots.get(ti.item.shotId) ? [{ shot: shots.get(ti.item.shotId)!, start: ti.start as number | null, itemId: ti.item.id as string | null, index }] : [],
     );
   }, [day, p.shots, shots, p.settings.defaultShootMin]);
+  const tm = useMemo(() => (day ? dayTiming(day, shots, p.settings.defaultShootMin) : null), [day, shots, p.settings.defaultShootMin]);
+  const at = useDayNow(day, tm);
+  const here = useHereNow(day, at);
   // Drag and drop changes the shooting order of the followed day.
   const [drag, setDrag] = useState<{ from: string; over: number | null } | null>(null);
   const dropAt = (e: DragEvent, index: number) => {
@@ -67,11 +71,11 @@ export function Shooting() {
     setDrag(null);
   };
 
+  const isOver = (id: string) => isWrapped(status.get(id)) || status.get(id) === 'skipped';
   const currentId =
     p.settings.currentShotId && shots.has(p.settings.currentShotId)
       ? p.settings.currentShotId
-      : (planned.find((x) => status.get(x.shot.id) !== 'done' && status.get(x.shot.id) !== 'skipped') ?? planned[0])?.shot.id;
-  const isOver = (id: string) => status.get(id) === 'done' || status.get(id) === 'skipped';
+      : (planned.find((x) => !isOver(x.shot.id)) ?? planned[0])?.shot.id;
   // The current shot stays listed even when it is done, so the view never jumps.
   const list = hideDone ? planned.filter((x) => !isOver(x.shot.id) || x.shot.id === currentId) : planned;
   const hidden = planned.length - list.length;
@@ -96,7 +100,7 @@ export function Shooting() {
   const doneNext = () => {
     if (!shot) return;
     const pIdx = planned.findIndex((x) => x.shot.id === shot.id);
-    const after = planned.slice(pIdx + 1).find((x) => !['done', 'skipped'].includes(status.get(x.shot.id)!)) ?? planned.find((x, i) => i !== pIdx && !['done', 'skipped'].includes(status.get(x.shot.id)!));
+    const after = planned.slice(pIdx + 1).find((x) => !isOver(x.shot.id)) ?? planned.find((x, i) => i !== pIdx && !isOver(x.shot.id));
     update((d) => {
       d.shots.find((s) => s.id === shot.id)!.done = true;
       d.settings.currentShotId = after?.shot.id ?? shot.id;
@@ -167,7 +171,9 @@ export function Shooting() {
           <ol className="slist">
             {!list.length && <li className="muted pad">{day ? 'Aucun plan dans cette journée : place-les dans Planning.' : 'Aucun plan.'}</li>}
             {hideDone && planned.length > 0 && list.length === 1 && isOver(list[0].shot.id) && <li className="muted pad">Tous les plans de cette journée sont dans la boîte.</li>}
-            {list.map(({ shot: s, start, itemId, index }) => {
+            {list.map(({ shot: s, start, itemId, index }, li) => {
+              // The line goes in the first listed row not over yet (blocks are not listed).
+              const lineHere = at && index >= at.index && (li === 0 || list[li - 1].index < at.index);
               const st = status.get(s.id)!;
               const n = N.shotTakes[s.id]?.length ?? 0;
               const dnd = !!day && !!itemId;
@@ -194,6 +200,7 @@ export function Shooting() {
                   }}
                   onDrop={(e) => drag && dropAt(e, drag.over ?? index)}
                 >
+                  {lineHere && <NowLine short at={at} frac={index === at.index ? at.frac : 0} />}
                   <button
                     className={`srow st-${st} ${s.id === currentId ? 'cur' : ''}`}
                     aria-current={s.id === currentId ? 'true' : undefined}
@@ -221,6 +228,11 @@ export function Shooting() {
                 </li>
               );
             })}
+            {at && list.length > 0 && list[list.length - 1].index < at.index && (
+              <li className="now-end">
+                <NowLine short at={at} />
+              </li>
+            )}
             {drag && list.length > 0 && (
               <li
                 className={`drop-end ${drag.over === list[list.length - 1].index + 1 ? 'on' : ''}`}
@@ -318,6 +330,12 @@ export function Shooting() {
                   Dans la boîte, plan suivant <kbd>D</kbd>
                 </button>
               </div>
+              {at && tm && planned.some((x) => x.shot.id === shot.id && x.itemId) && (
+                <div className="row here-row">
+                  <button onClick={() => here(planned.find((x) => x.shot.id === shot.id)!.itemId!, tm)}>On en est là : décaler la suite</button>
+                  <span className="note">Le plan {shot.label} commence maintenant.</span>
+                </div>
+              )}
               <div className="rolls">
                 <span className="muted small-txt">Tournent :</span>
                 {p.devices.map((d) => {

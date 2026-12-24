@@ -10,6 +10,8 @@ import { useDerived } from '../store/derived';
 import { ShiftBadge } from '../components/scenes';
 import { orderedScenes, sceneTitle, shotLocation } from '../model/cast';
 import { useStore } from '../store/store';
+import { CallSheetDialog } from '../components/callsheet';
+import { NowLine, ShiftNote, useDayNow, useHereNow } from '../components/now';
 import { BulkMinutes } from './Breakdown';
 
 const MIME = 'application/x-clapclair';
@@ -378,6 +380,9 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
   const timed = p.settings.planningMode === 'timed';
   const tm = dayTiming(day, shots, p.settings.defaultShootMin);
   const edit = (fn: (d: ShootDay) => void) => update((x) => fn(x.days.find((d) => d.id === day.id)!));
+  const at = useDayNow(day, tm);
+  const here = useHereNow(day, at);
+  const [sheet, setSheet] = useState(false);
   const nShots = day.items.filter((i) => i.kind === 'shot').length;
 
   const onDrop = (e: DragEvent, at: number) => {
@@ -415,6 +420,7 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
             {nShots} plan{nShots > 1 ? 's' : ''}
             {timed && day.items.length > 0 && <>, {fmtDuration(tm.total)}, fin vers {fmtMin(tm.end)}</>}
           </span>
+          {timed && <ShiftNote day={day} tm={tm} />}
           {timed && tm.overflow > 0 && <span className="warn">dépasse de {fmtDuration(tm.overflow)}</span>}
         </div>
       </div>
@@ -443,6 +449,7 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
               onDragOver={(e) => over(e, i)}
               onDrop={(e) => onDrop(e, i)}
             >
+              {at?.index === i && <NowLine at={at} frac={at.frac} />}
               <input
                 type="checkbox"
                 aria-label={it.kind === 'shot' ? `Sélectionner le plan ${s?.label} au planning` : `Sélectionner le bloc ${it.label}`}
@@ -487,6 +494,16 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
                 </>
               )}
               <span className="item-acts">
+                {at && (
+                  <button
+                    className={`here ${at.current === it.id ? 'cur' : ''}`}
+                    title="Cet élément commence maintenant : la suite se décale"
+                    aria-label={`On en est là : ${it.kind === 'shot' ? 'plan ' + s?.label : it.label}`}
+                    onClick={() => here(it.id, tm)}
+                  >
+                    On en est là
+                  </button>
+                )}
                 {p.days.length > 1 && (
                   <select
                     className="icon-select"
@@ -511,6 +528,11 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
             </li>
           );
         })}
+        {at && at.index === tm.items.length && (
+          <li className="now-end">
+            <NowLine at={at} />
+          </li>
+        )}
       </ol>
       <div className="day-foot">
         <select
@@ -529,6 +551,7 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
           <option value="Maquillage / costumes|45">Maquillage / costumes, 45 min</option>
         </select>
         <span className="grow" />
+        {day.items.length > 0 && <button onClick={() => setSheet(true)}>Feuille de service</button>}
         {nShots > 0 && <button onClick={() => update((x) => unschedule(x, day.items.flatMap((i) => (i.kind === 'shot' ? [i.shotId] : []))))}>Vider</button>}
         <button
           className="danger"
@@ -540,6 +563,7 @@ function DayCard({ day, index }: { day: ShootDay; index: number }) {
         </button>
       </div>
       {node}
+      {sheet && <CallSheetDialog day={day} onClose={() => setSheet(false)} />}
     </article>
   );
 }

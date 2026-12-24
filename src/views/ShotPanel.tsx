@@ -10,7 +10,7 @@ import { useDerived } from '../store/derived';
 import { useStore } from '../store/store';
 
 export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose: () => void; onOpen: (id: string) => void }) {
-  const { p, N, takes, status, cast } = useDerived();
+  const { p, N, takes, status, cast, rush } = useDerived();
   const update = useStore((s) => s.update);
   const { ask, node } = useConfirm();
   const i = p.shots.findIndex((s) => s.id === shotId);
@@ -133,7 +133,7 @@ export function ShotPanel({ shotId, onClose, onOpen }: { shotId: string; onClose
                 return (
                   <li key={id}>
                     <RatingBadge rank={bestRank(t)}>{N.takeIndex[id][shotId]}</RatingBadge>{' '}
-                    <span className="file">{p.devices.filter((d) => f[d.id]).map((d) => f[d.id].name).join(' / ')}</span>{' '}
+                    <span className="file">{p.devices.filter((d) => f[d.id]).map((d) => rush.real[id]?.[d.id]?.join(', ') ?? f[d.id].name).join(' / ')}</span>{' '}
                     <span className="muted">{takeSummary(t)}</span>
                   </li>
                 );

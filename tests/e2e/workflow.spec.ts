@@ -12,6 +12,7 @@ test('tabs are ordered for the shoot and the timeline has its name', async ({ pa
     'Découpage',
     'Planning',
     'Tournage',
+    'Dérushage',
     'Timeline',
     'Personnages',
     'Accessoires',

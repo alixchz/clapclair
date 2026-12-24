@@ -10,14 +10,19 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-d
 const hms = (t: number) => new Date(t).toLocaleTimeString('fr-FR');
 
 export function FileList({ take }: { take: TakeEvent }) {
-  const { p, N } = useDerived();
+  const { p, N, rush } = useDerived();
   const f = N.files[take.id] ?? {};
   const st = N.status[take.id] ?? {};
   const devs = p.devices.filter((d) => f[d.id]);
   if (!devs.length) return <span className="muted">aucun fichier</span>;
   return (
     <span className="files">
-      {devs.map((d) => (
+      {devs.map((d) => rush.real[take.id]?.[d.id] ? (
+        <span key={d.id} className="file" title={`${d.name} : fichier retrouvé au dérushage`}>
+          <span className="dot rushed" />
+          {rush.real[take.id][d.id].join(', ')}
+        </span>
+      ) : (
         <span key={d.id} className="file" title={`${d.name} : ${st[d.id] === 'ok' ? 'vérifié' : st[d.id] === 'bad' ? 'incertain (écart au recalage)' : 'pas encore vérifié'}`}>
           <span className={`dot ${st[d.id] ?? ''}`} />
           {f[d.id].name}
@@ -29,7 +34,7 @@ export function FileList({ take }: { take: TakeEvent }) {
 
 /** Full editor of one take: files, rating, passes, tags, comment, shots covered. */
 export function TakeEditor({ takeId, shotId, current }: { takeId: string; shotId?: string; current?: boolean }) {
-  const { p, N, shots } = useDerived();
+  const { p, N, shots, rush } = useDerived();
   const update = useStore((s) => s.update);
   const [confirmDel, setConfirmDel] = useState(false);
   const t = p.events.find((e) => e.id === takeId) as TakeEvent | undefined;
@@ -38,7 +43,7 @@ export function TakeEditor({ takeId, shotId, current }: { takeId: string; shotId
   const f = N.files[takeId] ?? {};
   const idx = shotId ? N.takeIndex[takeId]?.[shotId] : undefined;
   const others = t.shots.filter((x) => x !== shotId);
-  const uncertain = Object.values(N.status[takeId] ?? {}).includes('bad');
+  const uncertain = p.devices.some((d) => N.status[takeId]?.[d.id] === 'bad' && !rush.real[takeId]?.[d.id]);
   const cycle: (Rating | null)[] = [null, 'ng', 'ok', 'tb'];
 
   return (
@@ -49,7 +54,7 @@ export function TakeEditor({ takeId, shotId, current }: { takeId: string; shotId
           {!shotId && ` : ${t.shots.map((id) => 'P' + (shots.get(id)?.label ?? '?')).join(', ') || 'plan inconnu'}`}
         </b>
         <span className="muted">
-          {hms(t.t)} {uncertain && <span className="bad-txt">numéro incertain</span>}
+          <span className={`status ${rush.takes.has(takeId) ? 'derushed' : 'done'}`}>{rush.takes.has(takeId) ? 'Dérushée' : 'Tournée'}</span> {hms(t.t)} {uncertain && <span className="bad-txt">numéro incertain</span>}
         </span>
       </div>
       <div className="trow">
@@ -64,7 +69,7 @@ export function TakeEditor({ takeId, shotId, current }: { takeId: string; shotId
               onClick={() => edit((x) => (x.devices = on ? x.devices.filter((y) => y !== d.id) : p.devices.map((y) => y.id).filter((y) => y === d.id || x.devices.includes(y))))}
             >
               {d.name}
-              {on && f[d.id] && <span className="file"> {f[d.id].name}</span>}
+              {on && f[d.id] && <span className="file"> {rush.real[takeId]?.[d.id]?.join(', ') ?? f[d.id].name}</span>}
             </button>
           );
         })}

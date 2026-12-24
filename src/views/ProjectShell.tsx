@@ -7,6 +7,7 @@ import { useProject, useStore } from '../store/store';
 import { Breakdown } from './Breakdown';
 import { CastView } from './CastView';
 import { TimelineView } from './TimelineView';
+import { Derush } from './Derush';
 import { ImportDialog } from './ImportDialog';
 import { Planning } from './Planning';
 import { PropsView } from './PropsView';
@@ -68,6 +69,7 @@ export function ProjectShell({ view }: { view: ViewId }) {
         {view === 'personnages' && <CastView />}
         {view === 'accessoires' && <PropsView />}
         {view === 'tournage' && <Shooting />}
+        {view === 'derushage' && <Derush />}
         {view === 'reglages' && <Settings />}
       </main>
       {menu && (
@@ -111,7 +113,7 @@ function FileMenu({ onClose, onImport }: { onClose: () => void; onImport: () => 
           }}
         >
           <b>Exporter le classeur</b>
-          <span className="note">xlsx : découpage avec statut et prises, planning, accessoires, journal.</span>
+          <span className="note">xlsx : découpage avec statut et prises, planning, comédiens, accessoires, journal, dérushage avec les vrais noms de fichiers.</span>
         </button>
         <button
           onClick={() => {

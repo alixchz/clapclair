@@ -160,7 +160,7 @@ export function sceneStats(p: Pick<Project, 'shots'>, status: Map<string, ShotSt
   const m = new Map<string | null, SceneStats>();
   for (const s of p.shots) {
     let st = m.get(s.sceneId);
-    if (!st) m.set(s.sceneId, (st = { shots: 0, seconds: 0, unknownSec: 0, byStatus: { todo: 0, started: 0, done: 0, skipped: 0 } }));
+    if (!st) m.set(s.sceneId, (st = { shots: 0, seconds: 0, unknownSec: 0, byStatus: { todo: 0, started: 0, done: 0, derushed: 0, skipped: 0 } }));
     st.shots++;
     st.byStatus[status.get(s.id) ?? 'todo']++;
     if (s.skipped) continue;

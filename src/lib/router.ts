@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 
-export type ViewId = 'decoupage' | 'timeline' | 'planning' | 'personnages' | 'accessoires' | 'tournage' | 'reglages';
+export type ViewId = 'decoupage' | 'timeline' | 'planning' | 'personnages' | 'accessoires' | 'tournage' | 'derushage' | 'reglages';
 export const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'decoupage', label: 'Découpage' },
   { id: 'planning', label: 'Planning' },
   { id: 'tournage', label: 'Tournage' },
+  { id: 'derushage', label: 'Dérushage' },
   { id: 'timeline', label: 'Timeline' },
   { id: 'personnages', label: 'Personnages' },
   { id: 'accessoires', label: 'Accessoires' },

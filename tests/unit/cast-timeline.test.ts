@@ -15,7 +15,7 @@ const imported = () => {
 };
 const statusOf = (p: ReturnType<typeof imported>) => {
   const N = computeNumbering(p);
-  return new Map(p.shots.map((s) => [s.id, shotStatus(s, N)]));
+  return new Map(p.shots.map((s) => [s.id, shotStatus(s, N, new Set())]));
 };
 
 describe('characters', () => {

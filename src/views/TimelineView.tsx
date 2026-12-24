@@ -55,6 +55,7 @@ export function TimelineView() {
     const d = dayOf.get(shotId);
     return d ? { cls: 'pal', bg: PALETTE[dayIndex.get(d)! % PALETTE.length] } : { cls: 'none' };
   };
+  const shownStatuses: ShotStatus[] = [...(tl.byStatus.derushed ? (['derushed'] as const) : []), 'done', 'started', 'todo'];
   const sel = selected ? tl.shots.find((x) => x.shot.id === selected) : undefined;
   const selIdx = sel ? tl.shots.indexOf(sel) : -1;
   const desc = p.fields.find((f) => f.role === 'description');
@@ -62,8 +63,8 @@ export function TimelineView() {
   return (
     <div className="pane main-pane timeline-view">
       <section className="tl-summary" aria-label="Avancement du film">
-        <div className="tl-progress" role="img" aria-label={`Dans la boîte ${pct(tl.byStatus.done)} %`}>
-          {(['done', 'started', 'todo'] as ShotStatus[]).map((s) => (
+        <div className="tl-progress" role="img" aria-label={`Dans la boîte ${pct(tl.byStatus.done + tl.byStatus.derushed)} %`}>
+          {shownStatuses.map((s) => (
             <span key={s} className={`st-${s}`} style={{ width: `${pct(tl.byStatus[s])}%` }} />
           ))}
         </div>
@@ -71,7 +72,7 @@ export function TimelineView() {
           <span>
             <b>Durée estimée {fmtSec(tl.total)}</b>
           </span>
-          {(['done', 'started', 'todo'] as ShotStatus[]).map((s) => (
+          {shownStatuses.map((s) => (
             <span key={s} data-testid={`tl-${s}`}>
               <i className={`sw st-${s}`} /> {STATUS_LABEL[s]} {fmtSec(tl.byStatus[s])} ({pct(tl.byStatus[s])} %)
             </span>

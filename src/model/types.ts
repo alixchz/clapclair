@@ -140,6 +140,15 @@ export interface ShootDay {
   /** HH:MM, used to warn when the day overflows. */
   end: string;
   items: DayItem[];
+  /**
+   * Actual start of some items, in minutes since the day's midnight ("on en
+   * est là"). Everything after such an item follows from its actual start.
+   */
+  real: Record<string, number>;
+  /** Free text of the call sheet: address, meeting point, parking... */
+  info: string;
+  /** Minutes between the actors' call and their first shot. */
+  callLead: number;
 }
 
 export interface Device {
@@ -180,6 +189,66 @@ export interface SetEvent { id: string; k: 'set'; t: number; device: string; val
 export interface CheckEvent { id: string; k: 'check'; t: number; device: string; value: number }
 export type LogEvent = TakeEvent | ExtraEvent | FormatEvent | SetEvent | CheckEvent;
 
+/** A recorded file as found in a folder. Only its description is kept, never its content. */
+export interface RushFile {
+  id: string;
+  name: string;
+  /** Other tracks of the same recording (ZOOM0001_Tr1.WAV, ZOOM0001_Tr2.WAV...). */
+  also: string[];
+  /** Path inside the chosen folder. */
+  path: string;
+  size: number;
+  /** Last modification, ms: most devices leave the end of the recording there. */
+  mtime: number;
+  /** Duration in seconds, when the header could be read. */
+  dur: number | null;
+  /** Recording date written inside the file, ms (device clock, whatever its time zone). */
+  meta: number | null;
+}
+
+export type RushFix =
+  | '' // matched without any doubt
+  | 'confirm' // doubtful, confirmed by hand
+  | 'take' // forgotten take, added to the log
+  | 'attach' // existing take, this device had not been noted
+  | 'extra' // forgotten empty take, added to the log
+  | 'part' // continuation of the previous file (split by the device)
+  | 'ignore'; // not part of the shoot
+
+/** Decision about one file. Files without one are matched automatically. */
+export interface RushLink {
+  /** Log event the file belongs to; null when ignored. */
+  ev: string | null;
+  fix: RushFix;
+}
+
+/** A correction whose event is gone from the log, kept to show what was done. */
+export interface RushRemoved {
+  id: string;
+  /** Name the file would have had. */
+  name: string;
+  text: string;
+  t: number;
+}
+
+/** One folder of files checked against the log of one device. */
+export interface Rush {
+  id: string;
+  deviceId: string;
+  folder: string;
+  createdAt: number;
+  /** Set once everything matched and the rush was closed. */
+  savedAt: number | null;
+  files: RushFile[];
+  /** Decisions, by file id. */
+  links: Record<string, RushLink>;
+  /** Log events whose file is known to be lost. */
+  lost: string[];
+  removed: RushRemoved[];
+  /** Log segments covered (see rushSegments); null = guessed. */
+  scope: string[] | null;
+}
+
 export interface ProjectSettings {
   defaultShootMin: number;
   planningMode: 'order' | 'timed';
@@ -209,6 +278,7 @@ export interface Project {
   days: ShootDay[];
   devices: Device[];
   events: LogEvent[];
+  rushes: Rush[];
   tags: string[];
   settings: ProjectSettings;
 }
