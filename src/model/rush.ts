@@ -83,6 +83,29 @@ export function fileNumber(d: Pick<Device, 'prefix'>, name: string): number | nu
 
 const TOK = /AAAA|YYYY|AA|YY|JJ|DD|HH|MM|mm|SS|ss/g;
 
+/**
+ * Date and time found in a name whatever the format set for the device:
+ * VID_20261219_164637_00_049, 2026-12-19 16.46.37, 191226_164637...
+ */
+function commonStamp(s: string, near: number, offset: number): number | null {
+  const at = (y: string, mo: string, da: string, h: string, mi: string, se: string) => {
+    const x = new Date(+y < 100 ? 2000 + +y : +y, +mo - 1, +da, +h, +mi, +se);
+    return x.getMonth() === +mo - 1 && x.getDate() === +da && +h < 24 && +mi < 60 && +se < 60 ? x.getTime() - (Number(offset) || 0) * 1000 : null;
+  };
+  const long = /(?<!\d)(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)[-_ .T]*(\d\d)[-_.:h]?(\d\d)[-_.:m]?(\d\d)(?!\d)/i.exec(s);
+  if (long) return at(long[1], long[2], long[3], long[4], long[5], long[6]);
+  const short = /(?<!\d)(\d\d)(\d\d)(\d\d)[-_ .T](\d\d)(\d\d)(\d\d)(?!\d)/i.exec(s);
+  if (!short) return null;
+  const [, a, b, c, h, mi, se] = short;
+  // Day first or year first: whichever falls closest to the date of the file.
+  const both = [at(c, b, a, h, mi, se), at(a, b, c, h, mi, se)].filter((x): x is number => x !== null);
+  return both.sort((x, y) => Math.abs(x - near) - Math.abs(y - near))[0] ?? null;
+}
+
+/** Time in the name: with the device's own format, or any usual one for a device that counts. */
+const nameTime = (d: Device, f: RushFile) =>
+  d.naming === 'timestamp' ? parseTimestampName(d, f.name, f.meta ?? f.mtime) : commonStamp(stem(f.name), f.meta ?? f.mtime, d.clockOffset);
+
 /** Start time written in a file name, in real time (clock offset removed), or null. */
 export function parseTimestampName(d: Pick<Device, 'prefix' | 'tsFormat' | 'clockOffset'>, name: string, fallback: number): number | null {
   const fmt = d.tsFormat || 'JJMMAA_HHMMSS';
@@ -99,10 +122,10 @@ export function parseTimestampName(d: Pick<Device, 'prefix' | 'tsFormat' | 'cloc
     prev = t;
   }
   re += esc(fmt.slice(last));
-  if (!parts.length) return null;
   const s = stem(name);
+  if (!parts.length) return commonStamp(s, fallback, d.clockOffset);
   const m = new RegExp('^' + esc(d.prefix) + re, 'i').exec(s) ?? new RegExp('(?<!\\d)' + re + '(?!\\d)', 'i').exec(s);
-  if (!m) return null;
+  if (!m) return commonStamp(s, fallback, d.clockOffset);
   const base = new Date(fallback);
   const v: Record<string, number> = { Y: base.getFullYear(), M: base.getMonth() + 1, D: base.getDate(), h: 0, m: 0, s: 0 };
   parts.forEach((k, i) => {
@@ -117,8 +140,8 @@ export function parseTimestampName(d: Pick<Device, 'prefix' | 'tsFormat' | 'cloc
 /** Recording order: by time when it agrees with the names, else by path. */
 export function orderFiles(files: RushFile[], d: Device): RushFile[] {
   const byName = [...files].sort((a, b) => a.path.localeCompare(b.path, 'fr', { numeric: true, sensitivity: 'base' }));
-  const time = (f: RushFile) => (d.naming === 'timestamp' ? parseTimestampName(d, f.name, f.mtime) : null) ?? f.meta ?? f.mtime;
-  if (d.naming === 'timestamp' && files.every((f) => parseTimestampName(d, f.name, f.mtime) !== null)) return byName.sort((a, b) => time(a) - time(b));
+  if (files.every((f) => nameTime(d, f) !== null)) return byName.sort((a, b) => nameTime(d, a)! - nameTime(d, b)!);
+  const time = (f: RushFile) => f.meta ?? f.mtime;
   let agree = 0;
   let pairs = 0;
   for (let i = 1; i < byName.length; i++) {
@@ -211,6 +234,12 @@ function align(nf: number, ne: number, cost: (i: number, j: number) => number, s
   return { to, cost: D[nf * w + ne] };
 }
 
+const HOUR = 3600000;
+/** Distance to the nearest whole number of hours. */
+const offHour = (x: number) => Math.abs(x - Math.round(x / HOUR) * HOUR);
+/** Entries created from a file carry its time: they prove nothing about the clock. */
+const ownTime = (fix: RushFix) => fix === 'take' || fix === 'extra' || fix === 'part';
+
 const median = (a: number[]) => {
   const s = [...a].sort((x, y) => x - y);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
@@ -259,7 +288,11 @@ export interface RushRow {
   /** For a correction whose entry left the log. */
   text?: string;
   /** Most likely explanation of an excess or missing file. */
-  hint?: 'extra' | 'notRolling' | 'lost';
+  hint?: 'extra' | 'notRolling' | 'lost' | 'noFile';
+  /** Take of the same moment on other devices, for a file nobody noted here. */
+  suggest?: string;
+  /** The correction can be undone. */
+  undo?: boolean;
 }
 
 export interface RushMatch {
@@ -331,9 +364,13 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
       (j) => (pinEv.has(j) || lostJ[j] ? 0 : SKIP),
     );
 
-  const sources: [TimeSource, (f: RushFile) => number | null][] = [];
-  if (stamped) sources.push(['name', (f) => parseTimestampName(d, f.name, f.mtime)]);
-  sources.push(
+  // A time in the names, on a day of the shoot, is the device's own word: it is
+  // not questioned by dates that a copy or a time zone can have changed.
+  const byName = (f: RushFile) => nameTime(d, f);
+  const days = new Set(p.events.map((e) => dayKey(e.t)));
+  const nameSure = free.length > 0 && free.every((f) => byName(f) !== null) && free.some((f) => days.has(dayKey(byName(f)!)));
+  const sources: [TimeSource, (f: RushFile) => number | null][] = [['name', byName]];
+  if (!nameSure) sources.push(
     ['meta', (f) => f.meta],
     ['metaEnd', (f) => (f.meta !== null && f.dur !== null ? f.meta - f.dur * 1000 : null)],
     ['mtime', (f) => (f.mtime ? f.mtime - (f.dur ?? 0) * 1000 : null)],
@@ -351,7 +388,9 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
       const diffs: number[] = [];
       for (const f of known) for (const e of evs) diffs.push(get(f)! - e.t);
       const cands = new Set<number>([0, densest(diffs)]);
-      const fixed = free.flatMap((f, i) => (pin[i] >= 0 && get(f) !== null ? [get(f)! - evs[pin[i]].t] : []));
+      // Time zone or summer time never set on the device: whole hours.
+      for (const h of new Set(diffs.filter((x) => Math.abs(x) < 14.5 * HOUR && offHour(x) <= 60000).map((x) => Math.round(x / HOUR)))) cands.add(h * HOUR);
+      const fixed = free.flatMap((f, i) => (pin[i] >= 0 && get(f) !== null && !ownTime(link(f)!.fix) ? [get(f)! - evs[pin[i]].t] : []));
       if (fixed.length) cands.add(median(fixed));
       const named = known.flatMap((f) => evs.filter((e) => fnum.get(f.id) === num(e)).map((e) => get(f)! - e.t));
       if (named.length) cands.add(median(named));
@@ -365,12 +404,23 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
           al = run(get, delta);
         }
         const near = al.to.filter((j, i) => j >= 0 && get(free[i]) !== null && Math.abs(get(free[i])! - delta - evs[j].t) <= 60000).length;
-        // Dates lost in the copy fit nothing; one or two files fit any gap.
-        if (near < free.length * 0.5 || (near < 3 && Math.abs(delta) > 120000 && !fixed.length)) continue;
+        // Chance can line a few files up with unrelated takes: the odder the
+        // clock gap, the more matches it takes to believe it.
+        const seen = fixed.length > 0 && Math.abs(delta - median(fixed)) < 60000;
+        const share = near / free.length;
+        const plain = Math.abs(delta) <= 120000;
+        const hour = Math.abs(delta) < 14.5 * HOUR && offHour(delta) <= 120000;
+        const enough = seen || (plain ? share >= 0.5 && (Math.abs(delta) <= 15000 || near >= 3) : hour ? near >= 2 && share >= 0.5 : near >= 5 && share >= 0.8);
+        if (!enough) continue;
         const score = al.cost + Math.min(3, 0.3 * Math.log2(1 + Math.abs(delta) / 60000));
         if (!best || score < best.score - 1e-6) best = { al, score, src, get, delta };
       }
     }
+  if (!best && nameSure) {
+    const times = new Map(files.map((f) => [f.id, byName(f)]));
+    const get = (f: RushFile) => times.get(f.id) ?? null;
+    best = { al: run(get, 0), score: 0, src: 'name', get, delta: 0 };
+  }
   const al = best?.al ?? run(null, 0);
   const to = al.to.map((j, i) => (pin[i] >= 0 ? pin[i] : j));
 
@@ -386,23 +436,25 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
     const hi = k < to.length ? to[k] : evs.length;
     const alone: number[] = [];
     for (let j = lo + 1; j < hi; j++) if (!pinEv.has(j) && !lostJ[j] && touched.has(segOf.get(evs[j].id))) alone.push(j);
-    if (best && alone.length === k - i && alone.every((j, n) => Math.abs((best!.get(free[i + n]) ?? 0) - best!.delta - evs[j].t) < 1800000)) alone.forEach((j, n) => (to[i + n] = j));
+    if (best && alone.length === k - i && alone.every((j, n) => Math.abs((best!.get(free[i + n]) ?? 0) - best!.delta - evs[j].t) < 600000)) alone.forEach((j, n) => (to[i + n] = j));
     i = k;
   }
+
+  const est = (f: RushFile): number | null => {
+    const x = best?.get(f) ?? null;
+    return x === null ? null : x - best!.delta;
+  };
+  const fileDays = new Set(files.map(est).flatMap((t) => (t === null ? [] : [dayKey(t)])));
 
   // A copy is expected to hold every take of the segments it touches.
   const matched = new Set(to.filter((j) => j >= 0).map((j) => evs[j].id));
   const segments = segs
     .map((s) => ({ ...s, events: s.events.filter((e) => matched.has(e.id) || !others.has(e.id)) }))
     .filter((s) => s.events.length)
-    .map((s) => ({ ...s, on: rush.scope ? rush.scope.includes(s.key) : s.events.some((e) => matched.has(e.id)) }));
+    .map((s) => ({ ...s, on: rush.scope ? rush.scope.includes(s.key) : s.events.some((e) => matched.has(e.id)) || (!matched.size && fileDays.has(dayKey(s.t))) }));
   const covered = new Set(segments.filter((s) => s.on).flatMap((s) => s.events.map((e) => e.id)));
 
-  // Interleave files and entries in log order.
-  const est = (f: RushFile): number | null => {
-    const x = best?.get(f) ?? null;
-    return x === null ? null : x - best!.delta;
-  };
+  // Interleave files and entries, by time where a file has no entry.
   const rows: RushRow[] = [];
   const base = (e: FileEvent | null) => (e ? N.files[e.id][d.id].name : '');
   const pushMissing = (j: number) => {
@@ -424,6 +476,10 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
     if (j >= nextJ) {
       while (nextJ < j) pushMissing(nextJ++);
       nextJ = j + 1;
+    } else if (j < 0) {
+      const at = est(f);
+      const stop = to.slice(freeI).find((x) => x >= nextJ) ?? evs.length;
+      while (at !== null && nextJ < stop && evs[nextJ].t < at) pushMissing(nextJ++);
     }
     const e = j >= 0 ? evs[j] : null;
     const n = fnum.get(f.id);
@@ -462,11 +518,28 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
     const st = N.status[r.ev.id]?.[d.id];
     if (r.shift !== 0) r.doubt = explained ? 'follow' : 'number';
     else if (r.gap !== null) {
-      if (Math.abs(r.gap) > (stamped ? 60 : 300)) r.doubt = 'time';
+      if (Math.abs(r.gap) > (stamped ? 45 : 300)) r.doubt = 'time';
     } else if (stamped) r.doubt = 'blind';
     else if (st === 'bad') r.doubt = 'check';
     else if (anomalies && st !== 'ok') r.doubt = 'blind';
     if (r.doubt) r.state = 'check';
+  }
+  // Same moment, but this device had not been ticked: likely the same take.
+  if (best) {
+    const near = rows.flatMap((r) =>
+      r.doubt === 'excess' && r.state === 'check' && r.t !== null
+        ? p.events.filter((e) => e.k === 'take' && !e.devices.includes(d.id)).map((e) => ({ r, id: e.id, gap: Math.abs(e.t - r.t!) }))
+        : [],
+    );
+    // Closest pairs first, each take suggested once.
+    const taken = new Set<string>();
+    for (const x of near.sort((x, y) => x.gap - y.gap)) {
+      if (x.gap > 60000) break;
+      if (x.r.suggest || taken.has(x.id)) continue;
+      x.r.suggest = x.id;
+      taken.add(x.id);
+    }
+    if (stamped) for (const r of rows) if (r.doubt === 'missing' && r.state === 'check') r.hint = 'noFile';
   }
   // Numbers around a missing file tell whether the device rolled at all.
   if (!stamped)
@@ -478,8 +551,9 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
 
   for (const g of rush.removed) {
     const at = rows.findIndex((r) => (r.t ?? -Infinity) > g.t);
-    rows.splice(at < 0 ? rows.length : at, 0, { key: 'x' + g.id, file: null, ev: null, expected: g.name, doubt: null, state: 'fixed', fix: 'removed', gap: null, shift: 0, t: g.t, text: g.text });
+    rows.splice(at < 0 ? rows.length : at, 0, { key: 'x' + g.id, file: null, ev: null, expected: g.name, doubt: null, state: 'fixed', fix: 'removed', gap: null, shift: 0, t: g.t, text: g.text, undo: !!g.back });
   }
+  for (const r of rows) if (r.state === 'fixed' && r.fix !== 'removed') r.undo = true;
 
   const cnt = (s: RushRow['state']) => rows.filter((r) => r.state === s).length;
   return {
@@ -502,10 +576,44 @@ export function validateRows(p: Project, rushId: string, rows: RushRow[]) {
   for (const x of rows) if (x.file && x.ev) r.links[x.file.id] = { ev: x.ev.id, fix: x.state === 'check' ? 'confirm' : '' };
 }
 
+/** Undo one decision, and what it changed in the log. */
 export function clearDecision(p: Project, rushId: string, row: RushRow) {
   const r = rushOf(p, rushId);
-  if (row.file) delete r.links[row.file.id];
+  if (row.fix === 'removed') {
+    const g = r.removed.find((x) => 'x' + x.id === row.key);
+    if (g?.back) putBack(p, r, g.back);
+    r.removed = r.removed.filter((x) => x !== g);
+  } else if (row.file) undoLink(p, r, row.file.id);
   else if (row.ev) r.lost = r.lost.filter((id) => id !== row.ev!.id);
+}
+
+function undoLink(p: Project, r: Rush, fileId: string) {
+  const l = r.links[fileId];
+  delete r.links[fileId];
+  if (!l?.ev) return;
+  if (l.fix === 'take' || l.fix === 'extra') p.events = p.events.filter((e) => e.id !== l.ev);
+  if (l.fix === 'attach') {
+    const e = p.events.find((x) => x.id === l.ev);
+    if (e?.k === 'take') e.devices = e.devices.filter((x) => x !== r.deviceId);
+  }
+}
+
+function putBack(p: Project, r: Rush, back: LogEvent) {
+  const e = p.events.find((x) => x.id === back.id);
+  if (e) {
+    if (e.k === 'take' && !e.devices.includes(r.deviceId)) e.devices = p.devices.map((d) => d.id).filter((id) => id === r.deviceId || e.devices.includes(id));
+    return;
+  }
+  const at = p.events.findIndex((x) => x.t > back.t);
+  p.events.splice(at < 0 ? p.events.length : at, 0, back);
+}
+
+/** Match again from scratch. Corrections made before they could be undone stay in the log. */
+export function restartRush(p: Project, rushId: string) {
+  const r = rushOf(p, rushId);
+  for (const id of Object.keys(r.links)) undoLink(p, r, id);
+  for (const g of r.removed) if (g.back) putBack(p, r, g.back);
+  Object.assign(r, { links: {}, lost: [], removed: [], scope: null, savedAt: null });
 }
 
 /** Tie a file to another entry of the log. */
@@ -610,9 +718,10 @@ export function removeWrong(p: Project, rushId: string, row: RushRow, label: str
   const r = rushOf(p, rushId);
   const e = p.events.find((x) => x.id === row.ev!.id);
   if (!e) return;
+  const back: LogEvent = JSON.parse(JSON.stringify(e));
   if (e.k === 'take' && !whole && e.devices.length > 1) e.devices = e.devices.filter((x) => x !== r.deviceId);
   else p.events = p.events.filter((x) => x !== e);
-  r.removed.push({ id: uid(), name: row.expected, text: label, t: e.t });
+  r.removed.push({ id: uid(), name: row.expected, text: label, t: e.t, back });
 }
 
 export function markLost(p: Project, rushId: string, eventId: string) {

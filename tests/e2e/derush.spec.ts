@@ -108,3 +108,35 @@ test('real file names replace the computed ones in the Resolve export', async ({
   expect(csv).toContain('MVI_0004.MP4,Cam A,1,P1,3,');
   expect(csv).not.toContain('C0001.MP4');
 });
+
+test('a camera not ticked: the take of that moment is offered, and the rush can start over', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(at(0)));
+  await openDemo(page);
+  await goTo(page, 'Tournage');
+  const rolls = page.locator('.rolls');
+  // Sound only at first, then both, though the camera had stopped.
+  await rolls.getByRole('button', { name: 'Cam A' }).click();
+  for (const m of [0, 4]) await takeAt(page, m);
+  await rolls.getByRole('button', { name: 'Cam A' }).click();
+  for (const m of [40, 43]) await takeAt(page, m);
+  await goTo(page, 'Dérushage');
+  // Times in the names, file dates an hour off.
+  const dir = folder('ZENITHAL', [['VID_20261219_100003_00_049.mp4', 60], ['VID_20261219_100402_00_050.mp4', 64]]);
+  await page.getByLabel('Nouveau dérush Cam A').setInputFiles(dir);
+  const table = page.getByRole('table', { name: 'Fichiers du dérush' });
+  const first = table.getByRole('row', { name: 'VID_20261219_100003_00_049.mp4' });
+  await expect(first).toContainText('10:00:03');
+  await expect(first).toContainText('une prise a eu lieu à ce moment-là');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await first.getByRole('button', { name: 'Clarifier' }).click();
+  await page.getByRole('button', { name: /Plan 1, prise 1/ }).click();
+  await expect(first).toContainText('Rattaché à la prise');
+  // Both wrong takes cleared at once.
+  await table.getByRole('row', { name: /attendu/ }).first().getByRole('button', { name: 'Clarifier' }).click();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '2.png' });
+  await page.getByRole('button', { name: /n’a tourné sur aucune des 2 prises/ }).click();
+  await expect(table.getByText('Cam A n’a pas tourné')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Recommencer' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Recommencer' }).click();
+  await expect(table.getByText('À vérifier')).toHaveCount(4);
+});

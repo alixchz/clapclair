@@ -229,6 +229,8 @@ export interface RushRemoved {
   name: string;
   text: string;
   t: number;
+  /** The entry as it was, to undo the correction. */
+  back?: LogEvent;
 }
 
 /** One folder of files checked against the log of one device. */

@@ -177,6 +177,7 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [clarify, setClarify] = useState<string | null>(null);
   const [take, setTake] = useState<string | null>(null);
+  const { ask, node } = useConfirm();
   const { counts: c } = m;
   const roots = m.rows.filter((r) => r.state === 'check' && r.doubt !== 'follow');
   const shifted = c.check - roots.length;
@@ -196,6 +197,27 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
         </h2>
         {saved && <span className="status derushed">Traité</span>}
         <span className="grow" />
+        {(Object.keys(rush.links).length > 0 || rush.removed.length > 0 || rush.lost.length > 0) && !saved && (
+          <button
+            onClick={() =>
+              ask(
+                'Recommencer ce dérush ?',
+                <p>
+                  Les validations et les corrections sont annulées, y compris les prises ajoutées au journal depuis ce dérush, avec leurs notes. Les fichiers restent dans la liste et sont rapprochés à neuf.
+                  {rush.removed.some((g) => !g.back) && ' Les prises déjà retirées à cet appareil avant cette version ne sont pas rétablies.'}
+                </p>,
+                () => {
+                  update((d) => R.restartRush(d, rush.id));
+                  notify('Dérush recommencé');
+                },
+                'Recommencer',
+                true,
+              )
+            }
+          >
+            Recommencer
+          </button>
+        )}
         {sure.length > 0 && (
           <button
             className={c.check ? '' : 'primary'}
@@ -315,6 +337,7 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
           <TakeEditor takeId={take} />
         </Modal>
       )}
+      {node}
       {current && <Clarify key={current.key} rush={rush} device={device} row={current} rows={m.rows} shots={shots} onClose={() => setClarify(null)} />}
     </>
   );
@@ -341,9 +364,10 @@ function culprit(rows: R.RushRow[], r: R.RushRow): R.RushRow | undefined {
 function why(r: R.RushRow, rows: R.RushRow[]): ReactNode {
   switch (r.doubt) {
     case 'excess':
+      if (r.suggest) return 'Pas noté sur cet appareil, mais une prise a eu lieu à ce moment-là';
       return r.hint === 'extra' ? `Fichier non noté, ${Math.max(1, Math.round(r.file!.dur!))} s : sans doute une prise vide` : 'Fichier en trop : personne ne l’a noté';
     case 'missing':
-      return r.hint === 'lost' ? 'Fichier absent, son numéro manque : effacé ou pas copié ?' : r.hint === 'notRolling' ? 'Fichier absent, les numéros se suivent : l’appareil n’a sans doute pas tourné' : 'Prise notée, mais aucun fichier';
+      return r.hint === 'lost' ? 'Fichier absent, son numéro manque : effacé ou pas copié ?' : r.hint === 'notRolling' ? 'Fichier absent, les numéros se suivent : l’appareil n’a sans doute pas tourné' : r.hint === 'noFile' ? 'Aucun fichier à cette heure : l’appareil n’a sans doute pas tourné' : 'Prise notée, mais aucun fichier';
     case 'follow': {
       const c = culprit(rows, r);
       return `Numéro décalé (${r.expected} attendu)${c ? `, à cause de ${c.file?.name ?? 'la prise sans fichier'}` : ''}`;
@@ -428,7 +452,7 @@ function Row({ r, rows, onOpenTake, onClarify, onValidate, onClear }: { r: R.Rus
             Corriger
           </button>
         )}
-        {r.state === 'fixed' && ['confirm', 'part', 'ignore', 'lost'].includes(r.fix ?? '') && (
+        {r.undo && (
           <button className="ghost small" onClick={onClear} aria-label={`Revoir ${name}`}>
             Revoir
           </button>
@@ -461,6 +485,9 @@ function Clarify({ rush, device, row, rows, shots, onClose }: { rush: Rush; devi
   const others = row.ev?.k === 'take' ? row.ev.devices.filter((x) => x !== device.id) : [];
   const prev = row.file ? R.previousEvent(rows, row) : null;
 
+  // Device ticked by mistake for a while: clear all those takes at once.
+  const idle = rows.filter((r) => r.doubt === 'missing' && r.state === 'check' && r.ev?.k === 'take' && r.ev.devices.length > 1);
+
   let body: ReactNode;
   if (!row.file) {
     const isTake = row.ev!.k === 'take';
@@ -477,6 +504,17 @@ function Clarify({ rush, device, row, rows, shots, onClose }: { rush: Rush; devi
         <span className="note">La prise existe sur {others.map((id) => p.devices.find((d) => d.id === id)?.name).join(', ')}, mais pas ici.</span>
       </button>
     );
+    const all = others.length > 0 && idle.length > 1 && (
+      <button
+        key="a"
+        onClick={() => run((d) => idle.forEach((r) => R.removeWrong(d, rush.id, r, `${cap(takeName(r.ev!.id))} : ${device.name} n’a pas tourné`, false)), `${device.name} retiré de ${idle.length} prises`)}
+      >
+        <b>
+          {device.name} n’a tourné sur aucune des {idle.length} prises sans fichier
+        </b>
+        <span className="note">{idle.map((r) => takeName(r.ev!.id)).join(' ; ')}</span>
+      </button>
+    );
     const lost = (
       <button key="l" onClick={() => run((d) => R.markLost(d, rush.id, row.ev!.id), 'Noté comme perdu')}>
         <b>Le fichier est perdu</b>
@@ -488,7 +526,7 @@ function Clarify({ rush, device, row, rows, shots, onClose }: { rush: Rush; devi
         <p>
           {what}, notée à {hms(row.ev!.t)}. {why(row, rows)}
         </p>
-        <div className="stack">{row.hint === 'lost' ? [lost, only, wrong] : [only, wrong, lost]}</div>
+        <div className="stack">{row.hint === 'lost' ? [lost, only, all, wrong] : [only, all, wrong, lost]}</div>
       </>
     );
   } else if (step === 'take') {
@@ -523,6 +561,12 @@ function Clarify({ rush, device, row, rows, shots, onClose }: { rush: Rush; devi
             <button className="hl" onClick={() => run((d) => (row.shift && row.doubt === 'number' ? R.recalibrate(d, rush.id, row) : R.validateRows(d, rush.id, [row])), 'Validé')}>
               <b>C’est bien cette prise</b>
               <span className="note">{row.doubt === 'number' ? 'Le journal se recale sur ce numéro, et la suite avec.' : 'Le fichier est validé.'}</span>
+            </button>
+          )}
+          {row.suggest && (
+            <button className="hl" onClick={() => run((d) => R.attachToTake(d, rush.id, row.file!.id, row.suggest!), `${device.name} ajouté à cette prise`)}>
+              <b>{cap(takeName(row.suggest))}</b>
+              <span className="note">Notée à {hms(p.events.find((e) => e.id === row.suggest)!.t)} sans {device.name} : l’appareil y est ajouté.</span>
             </button>
           )}
           {row.hint === 'extra' ? [empty, real] : [real, empty]}

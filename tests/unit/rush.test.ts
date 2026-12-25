@@ -177,6 +177,77 @@ describe('matching', () => {
   });
 });
 
+describe('a device ticked by mistake, others forgotten', () => {
+  const day = (h: number, m: number, s: number) => new Date(2026, 11, 19, h, m, s).getTime();
+  // Real case: the names carry the time in another format than the device's, the
+  // file dates are an hour off, and unrelated takes happen to have the same rhythm.
+  const setup = () => {
+    const p = makeProject('t');
+    const cam = makeDevice('Cam');
+    const top = makeDevice('Zénithale', { naming: 'timestamp', prefix: '', ext: '.MP4', tsFormat: 'JJMMAA_HHMMSS' });
+    p.devices = [top, cam];
+    p.shots = [makeShot('4'), makeShot('10.9')];
+    const take = (shot: number, t: number, ...devs: Device[]) => {
+      p.settings.rolling = Object.fromEntries(p.devices.map((d) => [d.id, devs.includes(d)]));
+      return launchTake(p, [p.shots[shot].id], t);
+    };
+    take(0, day(16, 47, 4), cam);
+    take(0, day(16, 49, 5), cam, top);
+    take(1, day(17, 25, 57), cam, top);
+    take(1, day(17, 27, 16), cam, top);
+    take(1, day(17, 28, 18), cam, top);
+    const f = (h: number, m: number, s: number, dur: number, n: string): R.RawFile => ({ ...raw(`VID_20261219_${h}${m < 10 ? '0' + m : m}${s < 10 ? '0' + s : s}_00_${n}.mp4`, day(h + 1, m, s), dur) });
+    const r = rush(p, [f(16, 46, 37, 23, '049'), f(16, 47, 8, 37, '050'), f(16, 48, 6, 9, '051'), f(16, 52, 16, 91, '052')]);
+    return { p, r, top };
+  };
+
+  it('trusts the time in the names and never slides towards unrelated takes', () => {
+    const { p, r } = setup();
+    const m = R.matchRush(p, r);
+    expect(m.source).toBe('name');
+    expect(m.clock).toBe(0);
+    const files = m.rows.filter((x) => x.file);
+    expect(files.map((x) => new Date(x.t!).toLocaleTimeString('fr-FR'))).toEqual(['16:46:37', '16:47:08', '16:48:06', '16:52:16']);
+    expect(files.some((x) => x.ev?.k === 'take' && x.ev.shots[0] === p.shots[1].id)).toBe(false);
+    // Nothing is taken for granted: every one of them is left to the user.
+    expect(files.every((x) => x.state === 'check')).toBe(true);
+    // In time order, takes without a file included.
+    const ts = m.rows.map((x) => x.t!);
+    expect(ts).toEqual([...ts].sort((a, b) => a - b));
+    const late = m.rows.filter((x) => !x.file && x.t! > day(17, 0, 0));
+    expect(late).toHaveLength(3);
+    expect(late.every((x) => x.hint === 'noFile')).toBe(true);
+    // The take noted on the other camera at the same moment is suggested.
+    expect(m.rows.find((x) => x.file?.name.includes('164708'))!.suggest).toBe(p.events[0].id);
+  });
+
+  it('starts over from wrong corrections', () => {
+    const { p, r, top } = setup();
+    const before = JSON.stringify(p.events);
+    let rows = R.matchRush(p, r).rows;
+    const x = rows.find((y) => y.doubt === 'excess')!;
+    R.addForgottenTake(p, r.id, rows, x, [p.shots[0].id], [top.id]);
+    rows = R.matchRush(p, r).rows;
+    const [a, b] = rows.filter((y) => y.doubt === 'missing');
+    R.removeWrong(p, r.id, a, 'n’a pas tourné', false);
+    R.removeWrong(p, r.id, b, 'à tort', true);
+    rows = R.matchRush(p, r).rows;
+    R.attachToTake(p, r.id, rows.find((y) => y.suggest)!.file!.id, p.events[0].id);
+    expect(JSON.stringify(p.events)).not.toBe(before);
+    R.restartRush(p, r.id);
+    expect(JSON.stringify(p.events)).toBe(before);
+    expect(r.links).toEqual({});
+  });
+
+  it('accepts a clock off by whole hours', () => {
+    const p = shoot([0, 7, 9]);
+    const r = rush(p, [0, 7, 9].map((m, i) => raw(cam(i + 1), min(m + 60) + 2000)));
+    const m = R.matchRush(p, r);
+    expect(m.source).toBe('mtime');
+    expect(m.counts).toMatchObject({ todo: 3, check: 0 });
+  });
+});
+
 describe('files', () => {
   it('groups tracks and leaves sidecars out', () => {
     const f = (path: string): R.RawFile => ({ name: path.split('/').pop()!, path, size: 1, mtime: 1, dur: null, meta: null });
