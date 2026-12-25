@@ -2598,3 +2598,8 @@ tr.dr-check.follow td {
     grid-template-columns: 1fr;
   }
 }
+
+.dr-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

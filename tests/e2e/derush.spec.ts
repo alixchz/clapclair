@@ -127,10 +127,13 @@ test('a camera not ticked: the take of that moment is offered, and the rush can 
   const first = table.getByRole('row', { name: 'VID_20261219_100003_00_049.mp4' });
   await expect(first).toContainText('10:00:03');
   await expect(first).toContainText('une prise a eu lieu à ce moment-là');
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await first.getByRole('button', { name: 'Clarifier' }).click();
   await page.getByRole('button', { name: /Plan 1, prise 1/ }).click();
   await expect(first).toContainText('Rattaché à la prise');
+  // Both times side by side: the file's and the one noted in ClapClair.
+  await expect(first.getByRole('cell').nth(0)).toContainText('10:00:03');
+  await expect(first.getByRole('cell').nth(1)).toHaveText('10:00:00fichier +3 s');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   // Both wrong takes cleared at once.
   await table.getByRole('row', { name: /attendu/ }).first().getByRole('button', { name: 'Clarifier' }).click();
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '2.png' });

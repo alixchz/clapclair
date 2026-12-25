@@ -310,6 +310,7 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
           <thead>
             <tr>
               <th>Fichier</th>
+              <th>Heure notée</th>
               <th>Plan</th>
               <th>Contenu</th>
               <th>Notes</th>
@@ -323,7 +324,7 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
             ))}
             {!shown.length && (
               <tr>
-                <td colSpan={6} className="muted pad">
+                <td colSpan={7} className="muted pad">
                   {filter === 'check' ? 'Rien à vérifier.' : 'Aucun fichier.'}
                 </td>
               </tr>
@@ -390,7 +391,9 @@ function Row({ r, rows, onOpenTake, onClarify, onValidate, onClear }: { r: R.Rus
   const t = r.ev?.k === 'take' ? r.ev : null;
   const first = t ? shots.get(t.shots[0]) : undefined;
   const desc = p.fields.find((f) => f.role === 'description');
-  const meta = r.file ? [r.t !== null ? hms(r.t) : '', r.file.dur !== null ? fmtSec(r.file.dur) : ''].filter(Boolean).join(' · ') : r.t ? hms(r.t) : '';
+  const meta = r.file ? [r.t !== null ? hms(r.t) : '', r.file.dur !== null ? fmtSec(r.file.dur) : ''].filter(Boolean).join(' · ') : '';
+  // An entry created from the file has no time of its own.
+  const noted = r.fix === 'take' || r.fix === 'extra' ? null : (r.ev?.t ?? (r.fix === 'removed' ? r.t : null));
   const name = r.file?.name ?? `${r.expected} attendu`;
   return (
     <tr className={`dr-${r.state} ${r.doubt === 'follow' ? 'follow' : ''}`} aria-label={name}>
@@ -399,6 +402,10 @@ function Row({ r, rows, onOpenTake, onClarify, onValidate, onClear }: { r: R.Rus
         {r.file && r.file.also.length > 0 && <span className="sub">+ {pl(r.file.also.length, 'piste')}</span>}
         {!r.file && <span className="sub">{r.expected} attendu</span>}
         <span className="sub">{meta}</span>
+      </td>
+      <td className="dr-time">
+        {noted !== null ? hms(noted) : <span className="muted">–</span>}
+        {noted !== null && r.gap !== null && <span className="sub">{r.gap ? `fichier ${signed(r.gap)}` : 'même heure'}</span>}
       </td>
       <td>
         {t ? (
