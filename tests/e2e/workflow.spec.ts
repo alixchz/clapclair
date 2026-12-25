@@ -12,10 +12,10 @@ test('tabs are ordered for the shoot and the timeline has its name', async ({ pa
     'Découpage',
     'Planning',
     'Tournage',
-    'Dérushage',
     'Timeline',
     'Personnages',
     'Accessoires',
+    'Dérushage',
     'Réglages',
   ]);
   // Old address of the timeline still works.

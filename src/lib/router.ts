@@ -5,10 +5,10 @@ export const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'decoupage', label: 'Découpage' },
   { id: 'planning', label: 'Planning' },
   { id: 'tournage', label: 'Tournage' },
-  { id: 'derushage', label: 'Dérushage' },
   { id: 'timeline', label: 'Timeline' },
   { id: 'personnages', label: 'Personnages' },
   { id: 'accessoires', label: 'Accessoires' },
+  { id: 'derushage', label: 'Dérushage' },
   { id: 'reglages', label: 'Réglages' },
 ];
 
