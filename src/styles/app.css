@@ -2603,3 +2603,7 @@ tr.dr-check.follow td {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.cs-days {
+  flex-direction: column;
+}

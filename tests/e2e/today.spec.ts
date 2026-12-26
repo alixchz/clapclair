@@ -50,3 +50,26 @@ test('the call sheet is copied as a picture and downloaded as JPG', async ({ pag
   await page.getByRole('button', { name: 'Télécharger le JPG' }).click();
   expect((await dl).suggestedFilename()).toBe('Exemple_Les_cles_feuille_de_service_2026-12-19_08-00-00.jpg');
 });
+
+test('each person gets their own call sheet from Personnages', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await onTheDay(page, '08:00');
+  await goTo(page, 'Personnages');
+  await page.getByRole('button', { name: 'Feuille de service de Camille R.' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Feuille de service' });
+  await expect(dialog.getByRole('img', { name: 'Feuille de service, Camille R.' })).toBeVisible();
+  if (process.env.SHOT) {
+    await page.screenshot({ path: process.env.SHOT });
+    const d = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Télécharger le JPG' }).click();
+    await (await d).saveAs(process.env.SHOT + '.jpg');
+  }
+  // Straight to the next person, without closing.
+  await dialog.getByLabel('Personne').selectOption({ label: 'Hugo B. (Tom)' });
+  await expect(dialog.getByRole('img', { name: 'Feuille de service, Hugo B.' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Copier l’image' }).click();
+  await expect(dialog.getByRole('button', { name: 'Copiée ✓' })).toBeVisible();
+  const dl = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Télécharger le JPG' }).click();
+  expect((await dl).suggestedFilename()).toBe('Exemple_Les_cles_feuille_de_service_Hugo_B_2026-12-19_08-00-00.jpg');
+});

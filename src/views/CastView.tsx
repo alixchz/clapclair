@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PersonSheetDialog } from '../components/callsheet';
 import { DraftInput, DraftText, Empty, Modal, useConfirm } from '../components/ui';
 import { actorSchedule, extractCharacters, fmtSec, mergeCharacters, orderedScenes } from '../model/cast';
 import { makeCharacter, makeCostume } from '../model/factory';
@@ -15,6 +16,7 @@ export function CastView() {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [merge, setMerge] = useState(false);
+  const [sheet, setSheet] = useState<string | null>(null);
   const { ask, node } = useConfirm();
   const sched = useMemo(() => actorSchedule(p, cast), [p, cast]);
   const hasField = p.fields.some((f) => f.role === 'characters');
@@ -143,9 +145,11 @@ export function CastView() {
               }, 'Supprimer', true)
             }
             days={sched.get(c.id) ?? []}
+            onSheet={() => setSheet(c.id)}
           />
         ))}
       </div>
+      {sheet && <PersonSheetDialog characterId={sheet} onClose={() => setSheet(null)} />}
       {merge && (
         <MergeCast
           names={ordered.map((id) => p.characters.find((c) => c.id === id)!.name)}
@@ -162,7 +166,7 @@ export function CastView() {
   );
 }
 
-function CharacterCard({ c, selected, onToggle, onDelete, days }: { c: Character; selected: boolean; onToggle: () => void; onDelete: () => void; days: ReturnType<typeof actorSchedule> extends Map<string, infer V> ? V : never }) {
+function CharacterCard({ c, selected, onToggle, onDelete, onSheet, days }: { c: Character; selected: boolean; onToggle: () => void; onDelete: () => void; onSheet: () => void; days: ReturnType<typeof actorSchedule> extends Map<string, infer V> ? V : never }) {
   const { p, cast, shots } = useDerived();
   const update = useStore((s) => s.update);
   const edit = (fn: (x: Character) => void) => update((d) => fn(d.characters.find((x) => x.id === c.id)!));
@@ -254,7 +258,14 @@ function CharacterCard({ c, selected, onToggle, onDelete, days }: { c: Character
       </div>
 
       <div className="sub">
-        <h3>Journées de tournage</h3>
+        <div className="row tight">
+          <h3 className="grow">Journées de tournage</h3>
+          {days.length > 0 && (
+            <button className="small" aria-label={`Feuille de service de ${c.actor || c.name}`} onClick={onSheet}>
+              Feuille de service
+            </button>
+          )}
+        </div>
         {!days.length && !unplanned.length && <p className="muted small-txt">Aucun plan pour l’instant.</p>}
         <ul className="plain">
           {days.map((a) => (

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { demoProject } from '../../src/lib/demo';
-import { callSheet } from '../../src/model/callsheet';
+import { callSheet, people, personDays, personSheet } from '../../src/model/callsheet';
+import { PROP_STATUS_LABEL, propsForShots } from '../../src/model/props';
 import { hereNow } from '../../src/model/ops';
 import { dayProgress, dayTiming, fmtMin, nowInDay } from '../../src/model/schedule';
 
@@ -54,4 +55,33 @@ it('gathers the call sheet of a day', () => {
   expect(s.plan.map((x) => x.n || x.text)).toEqual(['1', '5', '2', 'Changement de décor (30 min)']);
   expect(s.props.length).toBeGreaterThan(0);
   expect(callSheet(p, day.id, { contacts: true, props: false, details: true }).cast.some((c) => c.contact)).toBe(true);
+});
+
+it('gathers one sheet per person, whatever the number of characters they play', () => {
+  const { p, day } = setup();
+  const tom = p.characters.find((c) => c.name === 'Tom')!;
+  let who = people(p).find((x) => x.name === 'Camille R.')!;
+  const opt = { days: new Set([day.id]), details: false, lines: true };
+  const s = personSheet(p, who, opt);
+  expect(s).toMatchObject({ title: 'Camille R.', role: 'Léa' });
+  expect(s.days).toHaveLength(1);
+  expect(s.days[0]).toMatchObject({ date: 'Samedi 19 décembre', call: '08:30', costumes: ['Manteau rouge'] });
+  // Only the shots she is in, and never herself among the partners.
+  const links = callSheet(p, day.id, { contacts: false, props: false, details: false }).cast.find((c) => c.name === 'Camille R.')!;
+  expect(links.detail).toContain(s.days[0].plan.map((x) => x.n).join(', '));
+  expect(s.days[0].plan.every((x) => !x.who.includes('Léa'))).toBe(true);
+  // Same actor for both characters: a single sheet.
+  tom.actor = ' camille r. ';
+  expect(people(p).filter((x) => x.characters.length === 2)).toHaveLength(1);
+  who = people(p).find((x) => x.name === 'Camille R.')!;
+  expect(personSheet(p, who, opt)).toMatchObject({ role: 'Léa, Tom' });
+  expect(personSheet(p, who, opt).days[0].costumes).toEqual(['Manteau rouge, pour Léa', 'Chemise blanche, pour Tom (à trouver)']);
+  expect(personDays(p, who)).toContain(day.id);
+  // What they promised to bring.
+  const plan = personSheet(p, who, opt).days[0].plan.map((x) => p.shots.find((y) => y.label === x.n)!.id);
+  const needed = p.props.find((x) => propsForShots([x], new Set(plan)).length)!;
+  expect(personSheet(p, who, opt).days[0].bring).toEqual([]);
+  needed.owner = 'camille r.';
+  needed.status = 'todo';
+  expect(personSheet(p, who, opt).days[0].bring).toEqual([`${needed.name} (${PROP_STATUS_LABEL.todo.toLowerCase()})`]);
 });
