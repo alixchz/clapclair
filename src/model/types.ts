@@ -247,6 +247,8 @@ export interface Rush {
   /** Log events whose file is known to be lost. */
   lost: string[];
   removed: RushRemoved[];
+  /** false: files and takes left alone are not paired by order. */
+  byOrder?: boolean;
   /** Log segments covered (see rushSegments); null = guessed. */
   scope: string[] | null;
 }

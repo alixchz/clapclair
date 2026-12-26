@@ -143,3 +143,33 @@ test('a camera not ticked: the take of that moment is offered, and the rush can 
   await page.getByRole('dialog').getByRole('button', { name: 'Recommencer' }).click();
   await expect(table.getByText('À vérifier')).toHaveCount(4);
 });
+
+test('files and takes left alone are offered in order, then confirmed at once', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(at(0)));
+  await openDemo(page);
+  await goTo(page, 'Tournage');
+  await page.locator('.rolls').getByRole('button', { name: 'Son' }).click();
+  for (const m of [40, 43, 47]) await takeAt(page, m);
+  await goTo(page, 'Dérushage');
+  const dir = folder('ZENITHAL', [['VID_20261219_100003_00_049.mp4', 0], ['VID_20261219_100402_00_050.mp4', 4]]);
+  await page.getByLabel('Nouveau dérush Cam A').setInputFiles(dir);
+  const table = page.getByRole('table', { name: 'Fichiers du dérush' });
+  const first = table.getByRole('row', { name: 'VID_20261219_100003_00_049.mp4' });
+  await expect(first).toContainText('Associé dans l’ordre d’enregistrement');
+  await expect(first.getByRole('button', { name: /prise 1/ })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+
+  // The offer can be turned off.
+  await page.getByLabel('Associer par ordre ce qui reste').uncheck();
+  await expect(first).toContainText('Fichier en trop');
+  await page.getByLabel('Associer par ordre ce qui reste').check();
+
+  await first.getByRole('button', { name: 'Clarifier' }).click();
+  await expect(page.getByRole('button', { name: /C’est bien cette prise/ })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '2.png' });
+  await page.getByRole('button', { name: 'Annuler', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Confirmer les 2 associations' }).click();
+  await expect(table.getByText('Vérifié à la main')).toHaveCount(2);
+  // The third take still has no file.
+  await expect(table.getByText('À vérifier')).toHaveCount(1);
+});

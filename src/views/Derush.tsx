@@ -181,6 +181,7 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
   const { counts: c } = m;
   const roots = m.rows.filter((r) => r.state === 'check' && r.doubt !== 'follow');
   const shifted = c.check - roots.length;
+  const guessed = m.rows.filter((r) => r.doubt === 'order' && r.state === 'check');
   const sure = m.rows.filter((r) => r.state === 'todo');
   const shown = m.rows.filter((r) => filter === 'all' || (filter === 'done' ? r.state === 'ok' || r.state === 'fixed' : r.state === filter));
   const complete = !c.check && !c.todo;
@@ -285,6 +286,28 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
             </button>
           </div>
         )}
+        {guessed.length > 0 && (
+          <div className="derush-next">
+            <span>
+              {pl(guessed.length, 'fichier associé', 'fichiers associés')} seulement par ordre d’enregistrement : vérifie avant de confirmer.
+            </span>
+            {guessed.length > 1 && (
+              <button
+                onClick={() => {
+                  update((d) => R.confirmOrder(d, rush.id, guessed));
+                  notify(`${guessed.length} associations confirmées`);
+                }}
+              >
+                Confirmer les {guessed.length} associations
+              </button>
+            )}
+          </div>
+        )}
+        {(m.orderable || rush.byOrder === false) && !saved && (
+          <label className="check">
+            <input type="checkbox" checked={rush.byOrder !== false} onChange={(e) => edit((r) => (r.byOrder = e.target.checked))} /> Associer par ordre ce qui reste
+          </label>
+        )}
         {m.segments.length > 1 && (
           <div className="row tight" role="group" aria-label="Prises attendues dans ce dossier">
             <span className="muted small-txt">Prises attendues dans ce dossier :</span>
@@ -320,7 +343,7 @@ function RushSheet({ rush, onBack }: { rush: Rush; onBack: () => void }) {
           </thead>
           <tbody>
             {shown.map((r) => (
-              <Row key={r.key} r={r} rows={m.rows} onOpenTake={setTake} onClarify={() => setClarify(r.key)} onValidate={() => update((d) => R.validateRows(d, rush.id, [r]))} onClear={() => update((d) => R.clearDecision(d, rush.id, r))} />
+              <Row key={r.key} r={r} rows={m.rows} onOpenTake={setTake} onClarify={() => setClarify(r.key)} onValidate={() => update((d) => (r.doubt === 'order' ? R.confirmOrder(d, rush.id, [r]) : R.validateRows(d, rush.id, [r])))} onClear={() => update((d) => R.clearDecision(d, rush.id, r))} />
             ))}
             {!shown.length && (
               <tr>
@@ -375,6 +398,8 @@ function why(r: R.RushRow, rows: R.RushRow[]): ReactNode {
     }
     case 'number':
       return `Numéro décalé : ${r.expected} attendu${r.gap !== null ? ', l’heure concorde' : ''}`;
+    case 'order':
+      return `Associé dans l’ordre d’enregistrement${r.gap !== null ? `, à ${signed(r.gap)} de l’heure notée` : ''}`;
     case 'time':
       return `${signed(r.gap!)} par rapport à l’heure notée`;
     case 'check':
@@ -450,9 +475,12 @@ function Row({ r, rows, onOpenTake, onClarify, onValidate, onClear }: { r: R.Rus
       <td className="dr-act">
         {r.state === 'todo' && <button onClick={onValidate}>Valider</button>}
         {r.state === 'check' && (
+          <>
+          {r.doubt === 'order' && <button onClick={onValidate}>Confirmer</button>}{' '}
           <button className="warn-btn" onClick={onClarify}>
             Clarifier
           </button>
+          </>
         )}
         {(r.state === 'todo' || r.state === 'ok') && (
           <button className="ghost small" onClick={onClarify} aria-label={`Corriger ${name}`}>
@@ -493,33 +521,34 @@ function Clarify({ rush, device, row, rows, shots, onClose }: { rush: Rush; devi
   const prev = row.file ? R.previousEvent(rows, row) : null;
 
   // Device ticked by mistake for a while: clear all those takes at once.
-  const idle = rows.filter((r) => r.doubt === 'missing' && r.state === 'check' && r.ev?.k === 'take' && r.ev.devices.length > 1);
+  const idle = rows.filter((r) => (r.doubt === 'missing' || r.doubt === 'order') && r.state === 'check' && r.ev?.k === 'take' && r.ev.devices.length > 1);
+
+  const what = row.ev ? cap(takeName(row.ev.id)) : '';
+  const only = row.ev && others.length > 0 && (
+    <button key="o" onClick={() => run((d) => R.removeWrong(d, rush.id, row, `${what} : ${device.name} n’a pas tourné`, false), `${device.name} retiré de cette prise`)}>
+      <b>{device.name} n’a pas tourné</b>
+      <span className="note">La prise existe sur {others.map((id) => p.devices.find((d) => d.id === id)?.name).join(', ')}, mais pas ici.</span>
+    </button>
+  );
+  const all = others.length > 0 && idle.length > 1 && (
+    <button
+      key="a"
+      onClick={() => run((d) => idle.forEach((r) => R.removeWrong(d, rush.id, r, `${cap(takeName(r.ev!.id))} : ${device.name} n’a pas tourné`, false)), `${device.name} retiré de ${idle.length} prises`)}
+    >
+      <b>
+        {device.name} n’a tourné sur aucune des {idle.length} prises sans fichier sûr
+      </b>
+      <span className="note">{idle.map((r) => takeName(r.ev!.id)).join(' ; ')}</span>
+    </button>
+  );
 
   let body: ReactNode;
   if (!row.file) {
     const isTake = row.ev!.k === 'take';
-    const what = cap(takeName(row.ev!.id));
     const wrong = (
       <button key="w" onClick={() => run((d) => R.removeWrong(d, rush.id, row, `${what} : notée à tort, retirée`, true), 'Retirée du journal')}>
         <b>{isTake ? 'Prise notée à tort' : 'Prise vide notée à tort'}</b>
         <span className="note">{others.length ? 'Elle n’a jamais eu lieu : retirée du journal pour tous les appareils.' : 'Rien n’a été enregistré : retirée du journal.'}</span>
-      </button>
-    );
-    const only = others.length > 0 && (
-      <button key="o" onClick={() => run((d) => R.removeWrong(d, rush.id, row, `${what} : ${device.name} n’a pas tourné`, false), `${device.name} retiré de cette prise`)}>
-        <b>{device.name} n’a pas tourné</b>
-        <span className="note">La prise existe sur {others.map((id) => p.devices.find((d) => d.id === id)?.name).join(', ')}, mais pas ici.</span>
-      </button>
-    );
-    const all = others.length > 0 && idle.length > 1 && (
-      <button
-        key="a"
-        onClick={() => run((d) => idle.forEach((r) => R.removeWrong(d, rush.id, r, `${cap(takeName(r.ev!.id))} : ${device.name} n’a pas tourné`, false)), `${device.name} retiré de ${idle.length} prises`)}
-      >
-        <b>
-          {device.name} n’a tourné sur aucune des {idle.length} prises sans fichier
-        </b>
-        <span className="note">{idle.map((r) => takeName(r.ev!.id)).join(' ; ')}</span>
       </button>
     );
     const lost = (
@@ -565,7 +594,7 @@ function Clarify({ rush, device, row, rows, shots, onClose }: { rush: Rush; devi
         </p>
         <div className="stack">
           {row.ev && row.state === 'check' && (
-            <button className="hl" onClick={() => run((d) => (row.shift && row.doubt === 'number' ? R.recalibrate(d, rush.id, row) : R.validateRows(d, rush.id, [row])), 'Validé')}>
+            <button className="hl" onClick={() => run((d) => (row.doubt === 'order' ? R.confirmOrder(d, rush.id, [row]) : row.shift && row.doubt === 'number' ? R.recalibrate(d, rush.id, row) : R.validateRows(d, rush.id, [row])), 'Validé')}>
               <b>C’est bien cette prise</b>
               <span className="note">{row.doubt === 'number' ? 'Le journal se recale sur ce numéro, et la suite avec.' : 'Le fichier est validé.'}</span>
             </button>
@@ -587,6 +616,16 @@ function Clarify({ rush, device, row, rows, shots, onClose }: { rush: Rush; devi
               <span className="note">L’appareil a coupé une longue prise en deux ({takeName(prev.id)}).</span>
             </button>
           )}
+          {row.doubt === 'order' &&
+            row.state === 'check' &&
+            (others.length
+              ? [only, all]
+              : row.ev && (
+                  <button onClick={() => run((d) => R.removeWrong(d, rush.id, row, `${what} : notée à tort, retirée`, true), 'Retirée du journal')}>
+                    <b>{what} a été notée à tort</b>
+                    <span className="note">Elle est retirée du journal, et le fichier attend une autre prise.</span>
+                  </button>
+                ))}
           <button onClick={() => run((d) => R.ignoreFile(d, rush.id, rows, row), 'Fichier ignoré')}>
             <b>Hors tournage</b>
             <span className="note">Le fichier est ignoré, et absent des exports.</span>

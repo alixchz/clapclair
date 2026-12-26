@@ -208,17 +208,54 @@ describe('a device ticked by mistake, others forgotten', () => {
     expect(m.clock).toBe(0);
     const files = m.rows.filter((x) => x.file);
     expect(files.map((x) => new Date(x.t!).toLocaleTimeString('fr-FR'))).toEqual(['16:46:37', '16:47:08', '16:48:06', '16:52:16']);
-    expect(files.some((x) => x.ev?.k === 'take' && x.ev.shots[0] === p.shots[1].id)).toBe(false);
     // Nothing is taken for granted: every one of them is left to the user.
     expect(files.every((x) => x.state === 'check')).toBe(true);
     // In time order, takes without a file included.
     const ts = m.rows.map((x) => x.t!);
     expect(ts).toEqual([...ts].sort((a, b) => a - b));
-    const late = m.rows.filter((x) => !x.file && x.t! > day(17, 0, 0));
+    r.byOrder = false;
+    const late = R.matchRush(p, r).rows.filter((x) => !x.file && x.t! > day(17, 0, 0));
     expect(late).toHaveLength(3);
     expect(late.every((x) => x.hint === 'noFile')).toBe(true);
     // The take noted on the other camera at the same moment is suggested.
     expect(m.rows.find((x) => x.file?.name.includes('164708'))!.suggest).toBe(p.events[0].id);
+  });
+
+  it('offers what is left in recording order, to be confirmed', () => {
+    const { p, r } = setup();
+    const rows = R.matchRush(p, r).rows;
+    const hour = (t?: number) => (t ? new Date(t).toLocaleTimeString('fr-FR') : '');
+    expect(rows.filter((x) => x.file).map((x) => [x.file!.name.slice(13, 19), x.doubt, hour(x.ev?.t)])).toEqual([
+      ['164637', 'excess', ''],
+      // Goes with the take of the other camera instead.
+      ['164708', 'excess', ''],
+      // A minute apart: closer than any guess by order.
+      ['164806', 'time', '16:49:05'],
+      ['165216', 'order', '17:25:57'],
+    ]);
+    expect(rows.every((x) => x.state === 'check')).toBe(true);
+    // Rejecting one as forgotten puts it at its own time, not next to the wrong take.
+    const ev = R.addForgottenTake(p, r.id, rows, rows.find((x) => x.doubt === 'order')!, [p.shots[0].id], [r.deviceId]);
+    expect(hour(ev.t)).toBe('16:52:16');
+    R.confirmOrder(p, r.id, R.matchRush(p, r).rows.filter((x) => x.doubt === 'order'));
+    expect(R.matchRush(p, r).rows.filter((x) => x.doubt === 'order' && x.state === 'check')).toHaveLength(0);
+  });
+
+  it('never drops a perfect match at the edge of a small folder', () => {
+    const p = shoot([0, 40, 43, 90]);
+    const r = rush(p, [raw(cam(1), min(0)), raw(cam(2), min(10)), raw(cam(3), min(14)), raw(cam(4), min(90))]);
+    const rows = R.matchRush(p, r).rows;
+    expect(rows.map((x) => x.doubt)).toEqual([null, 'order', 'order', null]);
+  });
+
+  it('keeps numbers right when pairs offered by order are confirmed', () => {
+    const p = shoot([0, 40, 43, 90, 95]);
+    const r = rush(p, [raw(cam(1), min(0)), raw(cam(5), min(10)), raw(cam(6), min(14)), raw(cam(7), min(90)), raw(cam(8), min(95))]);
+    const pairs = R.matchRush(p, r).rows.filter((x) => x.doubt === 'order');
+    expect(pairs).toHaveLength(2);
+    R.confirmOrder(p, r.id, pairs);
+    expect(R.matchRush(p, r).counts.check).toBe(0);
+    expect(p.events.filter((e) => e.k === 'set')).toHaveLength(1);
   });
 
   it('starts over from wrong corrections', () => {

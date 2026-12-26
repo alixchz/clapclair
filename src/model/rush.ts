@@ -192,11 +192,11 @@ interface Alignment {
 }
 
 const SKIP = 1.5;
-/** Skipping an entry before the first file or after the last: it may be on another card. */
+/** Same, before the first file or after the last, for an entry of another day: it may be on another card. */
 const EDGE = 0.3;
 const timeCost = (ms: number) => Math.min(5, 0.5 * Math.log2(1 + Math.abs(ms) / 5000));
 
-function align(nf: number, ne: number, cost: (i: number, j: number) => number, skipF: (i: number) => number, skipE: (j: number) => number): Alignment {
+function align(nf: number, ne: number, cost: (i: number, j: number) => number, skipF: (i: number) => number, skipE: (j: number) => number, edgeE: (j: number) => number): Alignment {
   const w = ne + 1;
   const D = new Float64Array((nf + 1) * w);
   const B = new Uint8Array((nf + 1) * w);
@@ -214,7 +214,7 @@ function align(nf: number, ne: number, cost: (i: number, j: number) => number, s
         if (c < best) [best, b] = [c, 2];
       }
       if (j) {
-        const c = D[i * w + j - 1] + (i === 0 || i === nf ? Math.min(EDGE, skipE(j - 1)) : skipE(j - 1));
+        const c = D[i * w + j - 1] + (i === 0 || i === nf ? Math.min(edgeE(j - 1), skipE(j - 1)) : skipE(j - 1));
         if (c < best) [best, b] = [c, 3];
       }
       D[i * w + j] = best;
@@ -258,11 +258,32 @@ function densest(diffs: number[]): number {
   return median(s.slice(at, at + best));
 }
 
+/**
+ * Pair every item of the shorter list with one of the longer, both kept in
+ * order, choosing the partners with the least total distance.
+ */
+function pairInOrder(fs: number[], es: number[], dist: (f: number, e: number) => number): [number, number][] {
+  const swap = fs.length > es.length;
+  const [a, b] = swap ? [es, fs] : [fs, es];
+  const cost = (i: number, j: number) => (swap ? dist(b[j], a[i]) : dist(a[i], b[j]));
+  const D = Array.from({ length: a.length + 1 }, () => new Float64Array(b.length + 1).fill(Infinity));
+  D[0].fill(0);
+  for (let i = 1; i <= a.length; i++) for (let j = i; j <= b.length; j++) D[i][j] = Math.min(D[i][j - 1], D[i - 1][j - 1] + cost(i - 1, j - 1));
+  const out: [number, number][] = [];
+  for (let i = a.length, j = b.length; i > 0; j--) {
+    if (j > i && D[i][j - 1] <= D[i][j]) continue;
+    i--;
+    out.unshift(swap ? [b[j - 1], a[i]] : [a[i], b[j - 1]]);
+  }
+  return out;
+}
+
 /* ---------- Result ---------- */
 
 export type Doubt =
   | 'excess' // file nobody noted
   | 'missing' // noted, but no file
+  | 'order' // left alone on both sides, paired by recording order
   | 'follow' // number shifted by an excess or missing file above
   | 'number' // number shifted for no visible reason
   | 'time' // times too far apart
@@ -303,6 +324,8 @@ export interface RushMatch {
   /** Device times could be read but fit nothing (dates lost in the copy). */
   badTimes: boolean;
   segments: (RushSegment & { on: boolean })[];
+  /** Some files and takes left alone can be paired by order. */
+  orderable: boolean;
   counts: { files: number; ok: number; todo: number; check: number };
 }
 
@@ -346,9 +369,11 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
   });
   const pinEv = new Set(pin.filter((j) => j >= 0));
   const lostJ = evs.map((e) => lost.has(e.id));
+  const evDay = evs.map((e) => dayKey(e.t));
 
-  const run = (t: ((f: RushFile) => number | null) | null, delta: number) =>
-    align(
+  const run = (t: ((f: RushFile) => number | null) | null, delta: number) => {
+    const on = new Set(t ? free.flatMap((f) => (t(f) === null ? [] : [dayKey(t(f)! - delta)])) : []);
+    return align(
       free.length,
       evs.length,
       (i, j) => {
@@ -362,7 +387,9 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
       },
       (i) => (pin[i] >= 0 ? 0 : SKIP),
       (j) => (pinEv.has(j) || lostJ[j] ? 0 : SKIP),
+      (j) => (on.has(evDay[j]) ? SKIP : EDGE),
     );
+  };
 
   // A time in the names, on a day of the shoot, is the device's own word: it is
   // not questioned by dates that a copy or a time zone can have changed.
@@ -454,6 +481,47 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
     .map((s) => ({ ...s, on: rush.scope ? rush.scope.includes(s.key) : s.events.some((e) => matched.has(e.id)) || (!matched.size && fileDays.has(dayKey(s.t))) }));
   const covered = new Set(segments.filter((s) => s.on).flatMap((s) => s.events.map((e) => e.id)));
 
+  // Same moment, but this device had not been ticked: likely the same take.
+  const suggest = new Map<string, string>();
+  const near = free.flatMap((f, i) => {
+    const t = est(f);
+    return to[i] >= 0 || t === null ? [] : p.events.filter((e) => e.k === 'take' && !e.devices.includes(d.id)).map((e) => ({ f: f.id, id: e.id, gap: Math.abs(e.t - t) }));
+  });
+  // Closest pairs first, each take suggested once.
+  const taken = new Set<string>();
+  for (const x of near.sort((x, y) => x.gap - y.gap)) {
+    if (x.gap > 60000) break;
+    if (suggest.has(x.f) || taken.has(x.id)) continue;
+    suggest.set(x.f, x.id);
+    taken.add(x.id);
+  }
+
+  // Whatever is left alone on both sides, between two matches, is offered in
+  // recording order, even when the times disagree: a guess to confirm by hand.
+  const byOrder = new Set<string>();
+  let orderable = false;
+  for (let i = 0; i < to.length; ) {
+    if (to[i] >= 0) {
+      i++;
+      continue;
+    }
+    let k = i;
+    while (k < to.length && to[k] < 0) k++;
+    const lo = i > 0 ? to[i - 1] : -1;
+    const hi = k < to.length ? to[k] : evs.length;
+    const fs = Array.from({ length: k - i }, (_, n) => i + n).filter((n) => !suggest.has(free[n].id));
+    const es: number[] = [];
+    for (let j = lo + 1; j < hi; j++) if (!matched.has(evs[j].id) && !lostJ[j] && covered.has(evs[j].id)) es.push(j);
+    if (fs.length && es.length) orderable = true;
+    if (rush.byOrder !== false)
+      for (const [f, j] of pairInOrder(fs, es, (f, j) => Math.abs((est(free[f]) ?? evs[j].t) - evs[j].t))) {
+        to[f] = j;
+        matched.add(evs[j].id);
+        byOrder.add(free[f].id);
+      }
+    i = k;
+  }
+
   // Interleave files and entries, by time where a file has no entry.
   const rows: RushRow[] = [];
   const base = (e: FileEvent | null) => (e ? N.files[e.id][d.id].name : '');
@@ -489,8 +557,8 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
       file: f,
       ev: e,
       expected: base(e),
-      doubt: e ? null : 'excess',
-      state: l ? (l.fix ? 'fixed' : 'ok') : e ? 'todo' : 'check',
+      doubt: byOrder.has(f.id) ? 'order' : e ? null : 'excess',
+      state: l ? (l.fix ? 'fixed' : 'ok') : e && !byOrder.has(f.id) ? 'todo' : 'check',
       fix: l?.fix ?? null,
       gap: e && t !== null ? Math.round((t - e.t) / 1000) : null,
       shift: e && n !== null && n !== undefined ? n - num(e) : 0,
@@ -524,21 +592,8 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
     else if (anomalies && st !== 'ok') r.doubt = 'blind';
     if (r.doubt) r.state = 'check';
   }
-  // Same moment, but this device had not been ticked: likely the same take.
   if (best) {
-    const near = rows.flatMap((r) =>
-      r.doubt === 'excess' && r.state === 'check' && r.t !== null
-        ? p.events.filter((e) => e.k === 'take' && !e.devices.includes(d.id)).map((e) => ({ r, id: e.id, gap: Math.abs(e.t - r.t!) }))
-        : [],
-    );
-    // Closest pairs first, each take suggested once.
-    const taken = new Set<string>();
-    for (const x of near.sort((x, y) => x.gap - y.gap)) {
-      if (x.gap > 60000) break;
-      if (x.r.suggest || taken.has(x.id)) continue;
-      x.r.suggest = x.id;
-      taken.add(x.id);
-    }
+    for (const r of rows) if (r.doubt === 'excess' && r.state === 'check') r.suggest = suggest.get(r.file!.id);
     if (stamped) for (const r of rows) if (r.doubt === 'missing' && r.state === 'check') r.hint = 'noFile';
   }
   // Numbers around a missing file tell whether the device rolled at all.
@@ -562,6 +617,7 @@ export function matchRush(p: Project, rush: Rush, N: Numbering = computeNumberin
     clock: best ? Math.round(best.delta / 1000) + (best.src === 'name' ? Number(d.clockOffset) || 0 : 0) : null,
     badTimes: timesSeen && !best && evs.length > 0,
     segments,
+    orderable,
     counts: { files: files.length, ok: cnt('ok') + cnt('fixed'), todo: cnt('todo'), check: cnt('check') },
   };
 }
@@ -574,6 +630,16 @@ const rushOf = (p: Project, id: string) => p.rushes.find((r) => r.id === id)!;
 export function validateRows(p: Project, rushId: string, rows: RushRow[]) {
   const r = rushOf(p, rushId);
   for (const x of rows) if (x.file && x.ev) r.links[x.file.id] = { ev: x.ev.id, fix: x.state === 'check' ? 'confirm' : '' };
+}
+
+/** Accept pairs offered by order; the log takes the device's numbers where they jump. */
+export function confirmOrder(p: Project, rushId: string, rows: RushRow[]) {
+  let shift = 0;
+  for (const r of rows) {
+    if (r.shift && r.shift !== shift) recalibrate(p, rushId, r);
+    else validateRows(p, rushId, [r]);
+    shift = r.shift;
+  }
 }
 
 /** Undo one decision, and what it changed in the log. */
@@ -627,11 +693,13 @@ export function relink(p: Project, rushId: string, fileId: string, eventId: stri
 /** Where, in the log, a file with no entry was recorded: between its neighbours, by time. */
 function slot(p: Project, rows: RushRow[], row: RushRow): { index: number; t: number } {
   const i = rows.indexOf(row);
+  // A pair offered by order says nothing about when the file was recorded.
+  const sure = (r: RushRow) => r.ev && r.doubt !== 'order';
   const at = (r: RushRow | undefined) => (r ? p.events.findIndex((e) => e.id === r.ev!.id) : -1);
-  const prev = at(rows.slice(0, i).reverse().find((r) => r.ev));
-  const nextI = at(rows.slice(i + 1).find((r) => r.ev));
+  const prev = at(rows.slice(0, i).reverse().find(sure));
+  const nextI = at(rows.slice(i + 1).find(sure));
   const next = nextI > prev ? nextI : p.events.length;
-  const lo = prev >= 0 ? p.events[prev].t : (p.events[next]?.t ?? row.t ?? Date.now()) - 60000;
+  const lo = prev >= 0 ? p.events[prev].t : Math.min(p.events[next]?.t ?? Infinity, row.t ?? Infinity, Date.now()) - 60000;
   const hi = next < p.events.length ? p.events[next].t : (row.t !== null ? Math.max(row.t, lo) : lo + 60000);
   const t = Math.round(row.t !== null && row.t > lo && row.t < hi ? row.t : row.t !== null && next >= p.events.length ? hi : (lo + hi) / 2);
   let index = next;
